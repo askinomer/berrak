@@ -25,10 +25,11 @@ def test_demo_flow_without_keys():
     at = _app()
     at.run()
     assert any("API anahtarı gir" in i.value for i in at.info)
-    next(b for b in at.button if b.label == "Demo içeriğini göster").click().run()
+    next(b for b in at.button if b.label == "Hazır örneği aç").click().run()
     assert not at.exception
-    assert len(at.metric) == 4
-    assert at.metric[0].label == "Okunabilirlik (Ateşman)"
+    assert [m.label for m in at.metric] == ["Ortalama cümle", "Uzun kelime oranı", "Okuma süresi", "Kaynak"]
+    assert any("brk-meter" in m.value for m in at.markdown)
+    assert len(at.tabs) == 4
 
 
 def test_canli_test_script(monkeypatch, tmp_path):

@@ -67,13 +67,27 @@ Tarayıcıda `http://localhost:8501` açılır.
 2. **Tavily (isteğe bağlı):** <https://app.tavily.com> adresinden kayıt ol. Ayda 1.000 ücretsiz arama verir.
    Boş bırakırsan DuckDuckGo kullanılır (anahtar gerekmez ama sonuçlar daha kısa olur).
 
-Anahtarları uygulamanın kenar çubuğuna yazabilir veya `.streamlit/secrets.toml.example` dosyasını
+Anahtarları uygulamanın kenar çubuğundaki **Bağlantı ayarları** bölümüne yazabilir veya `.streamlit/secrets.toml.example` dosyasını
 `secrets.toml` olarak kopyalayıp içine kaydedebilirsin.
 
 ### Kota ipuçları
-- Aynı konu 24 saat boyunca önbellekten gelir, tekrar kredi harcamaz.
+- Aynı konu ve seviye, uygulama açık kaldığı sürece önbellekten gelir, tekrar kredi harcamaz.
 - "Kapsamlı arama" açıkken bir konu 3 Tavily kredisi harcar, kapalıyken 1.
-- Gemini bir modelde kota hatası verirse sıradaki modele otomatik geçilir. Model listesi kenar çubuğundaki **Gelişmiş** bölümünden değiştirilebilir.
+- Gemini bir modelde kota hatası verirse sıradaki modele otomatik geçilir. Model listesi kenar çubuğundaki **Bağlantı ayarları** bölümünden değiştirilebilir.
+
+## Arayüz
+
+- **Giriş:** "Bir konu" ya da "Kendi metnim" seçilir, okuma seviyesi belirlenir ve **Sadeleştir**'e basılır.
+  Anahtar yoksa **Hazır örneği aç** ile internete bağlanmadan örnek bir sonuç gösterilir.
+- **Okunabilirlik ölçeği:** Kaynak metnin ve sadeleştirilmiş sayfanın Ateşman puanı, 0–100 arasındaki
+  beş zorluk bandı üzerinde birlikte gösterilir.
+- **Sekmeler:** Sadeleştirilmiş sayfa (sesli okuma, HTML olarak indirme), önce ve sonra karşılaştırması,
+  kalite kontrolü (cümle sınırı, kaynak numaraları, sayıların kaynakta geçip geçmediği) ve kaynak listesi.
+- **Sayfa görünümü:** Yazı tipi, renk teması, yazı boyutu, satır ve harf aralığı, hecelere ayırma, odak modu
+  ve okuma cetveli kenar çubuğundan değiştirilir; değişiklik yeniden arama yapmadan uygulanır.
+
+Arayüz yazı tipleri (Lexend, Atkinson Hyperlegible Next) `static/fonts` klasöründen yüklenir,
+bu yüzden uygulama internet olmadan da aynı görünür.
 
 ## Canlı test
 
@@ -134,6 +148,8 @@ berrak/
   evaluation.py         Kural uyumu, kaynak gösterme ve sayı kontrolü ölçümleri
   demo.py               Anahtarsız demo içeriği
   assets/fonts/         Gömülü yazı tipleri (OFL lisanslı)
+static/fonts/           Arayüz yazı tipleri (OFL lisanslı)
+.streamlit/config.toml  Arayüz teması
 tests/test_berrak.py    Modül testleri (heceleme, Ateşman, model yedekleme, HTML güvenliği, SDK istekleri)
 tests/test_app.py       Arayüz ve canlı test betiği testleri
 ```

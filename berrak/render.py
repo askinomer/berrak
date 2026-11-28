@@ -38,6 +38,8 @@ UNICODE_RANGES = {
 
 # Saf siyah/beyaz yerine yumuşak kontrast (BDA Dyslexia Style Guide önerisi)
 THEMES = {
+    "Kırık beyaz": dict(bg="#F7F9FA", surface="#FFFFFF", text="#1F2933", muted="#56636E",
+                        accent="#1E6F78", soft="#EAF3F4", border="#DCE3E7", hl="#FFEFAD", syl="#B4532A"),
     "Krem":       dict(bg="#FBF5E6", surface="#FFFDF7", text="#2A2A2A", muted="#5E5A50",
                        accent="#1D5C87", soft="#F2E7C9", border="#E3D6B5", hl="#FFE58A", syl="#B4471B"),
     "Açık mavi":  dict(bg="#EAF2F9", surface="#F7FBFE", text="#1E2933", muted="#4F5D6A",
@@ -58,7 +60,7 @@ class DisplaySettings:
     line_height: float = 1.8
     letter_spacing: float = 0.03
     word_spacing: float = 0.12
-    theme: str = "Krem"
+    theme: str = "Kırık beyaz"
     syllables: bool = False
     syllable_min: int = 3
     focus_mode: bool = False
@@ -144,7 +146,7 @@ def render_html(
     is_demo: bool = False,
 ) -> str:
     s = settings or DisplaySettings()
-    t = THEMES.get(s.theme, THEMES["Krem"])
+    t = THEMES.get(s.theme, THEMES["Kırık beyaz"])
     font_css, family = _font_face_css(s.font)
     fmt = _Formatter(s, len(sources))
     esc = html.escape
