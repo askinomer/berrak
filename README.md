@@ -73,14 +73,15 @@ Anahtarları uygulamanın kenar çubuğundaki **Bağlantı ayarları** bölümü
 ### Kota ipuçları
 - Aynı konu ve seviye, uygulama açık kaldığı sürece önbellekten gelir, tekrar kredi harcamaz.
 - "Kapsamlı arama" açıkken bir konu 3 Tavily kredisi harcar, kapalıyken 1.
-- Gemini bir modelde kota hatası verirse sıradaki modele otomatik geçilir. Model listesi kenar çubuğundaki **Bağlantı ayarları** bölümünden değiştirilebilir.
+- Gemini bir modelde kota hatası verirse ya da bozuk JSON döndürürse sıradaki modele otomatik geçilir; geçici sunucu hatalarında aynı model bir kez daha denenir. Model listesi kenar çubuğundaki **Bağlantı ayarları** bölümünden değiştirilebilir.
+- Varsayılan model sırası (Aralık 2026, hepsi ücretsiz katmanda): `gemini-3.8-flash`, `gemini-3.6-flash`, `gemini-2.5-flash`, `gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`.
 
 ## Arayüz
 
 - **Giriş:** "Bir konu" ya da "Kendi metnim" seçilir, okuma seviyesi belirlenir ve **Sadeleştir**'e basılır.
   Anahtar yoksa **Hazır örneği aç** ile internete bağlanmadan örnek bir sonuç gösterilir.
 - **Okunabilirlik ölçeği:** Kaynak metnin ve sadeleştirilmiş sayfanın Ateşman puanı, 0–100 arasındaki
-  beş zorluk bandı üzerinde birlikte gösterilir.
+  beş zorluk bandı üzerinde birlikte gösterilir. Bantlar bulanık tondan berrak maviye doğru açılır.
 - **Sekmeler:** Sadeleştirilmiş sayfa (sesli okuma, HTML olarak indirme), önce ve sonra karşılaştırması,
   kalite kontrolü (cümle sınırı, kaynak numaraları, sayıların kaynakta geçip geçmediği) ve kaynak listesi.
 - **Sayfa görünümü:** Yazı tipi, renk teması, yazı boyutu, satır ve harf aralığı, hecelere ayırma, odak modu

@@ -9,21 +9,21 @@ gatherUsageStats = false
 
 [theme]
 base = "light"
-primaryColor = "#1E6F78"
-backgroundColor = "#FFFFFF"
-secondaryBackgroundColor = "#F3F6F7"
-textColor = "#1F2933"
-linkColor = "#1E6F78"
-borderColor = "#DCE3E7"
+primaryColor = "#1A6FA3"
+backgroundColor = "#F7FBFE"
+secondaryBackgroundColor = "#EAF4FA"
+textColor = "#16324A"
+linkColor = "#1A6FA3"
+borderColor = "#CFE2EE"
 showWidgetBorder = true
-baseRadius = "6px"
+baseRadius = "8px"
 baseFontSize = 16
 font = "Atkinson Hyperlegible Next, sans-serif"
 headingFont = "Lexend, sans-serif"
 headingFontWeights = [600, 600, 500, 500, 500, 500]
 
 [theme.sidebar]
-backgroundColor = "#F6F8F9"
+backgroundColor = "#EDF6FC"
 secondaryBackgroundColor = "#FFFFFF"
 
 [[theme.fontFaces]]

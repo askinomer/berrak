@@ -60,22 +60,26 @@ def test_plain_text_strips_markup():
 
 
 class FakeModels:
-    def __init__(self, fail_first=False):
+    def __init__(self, fail_first=False, first_error="429 RESOURCE_EXHAUSTED", first_text=None):
         self.calls = []
         self.fail_first = fail_first
+        self.first_error = first_error
+        self.first_text = first_text
 
     def generate_content(self, model, contents, config):
         self.calls.append(model)
         if self.fail_first and len(self.calls) == 1:
-            raise RuntimeError("429 RESOURCE_EXHAUSTED")
+            if self.first_text is not None:
+                return SimpleNamespace(text=self.first_text)
+            raise RuntimeError(self.first_error)
         if "arama sorgusu" in contents:
             return SimpleNamespace(text='{"sorgular": ["deprem nedir", "fay hattı"]}')
         return SimpleNamespace(text=json.dumps(DEMO_CONTENT.model_dump(), ensure_ascii=False))
 
 
-def make_client(fail_first=False):
+def make_client(fail_first=False, **kw):
     c = GeminiClient.__new__(GeminiClient)
-    c.client = SimpleNamespace(models=FakeModels(fail_first))
+    c.client = SimpleNamespace(models=FakeModels(fail_first, **kw))
     c.models = ["model-a", "model-b"]
     c.last_model = None
     return c
@@ -87,6 +91,32 @@ def test_model_fallback_on_quota_error():
     assert isinstance(out, BerrakIcerik)
     assert c.client.models.calls == ["model-a", "model-b"]
     assert c.last_model == "model-b"
+
+
+def test_model_fallback_on_broken_json():
+    c = make_client(fail_first=True, first_text='{"baslik": "yarım"')
+    out = c.simplify([{"title": "t", "url": "u", "content": "metin"}], "Ortaokul", topic="x")
+    assert out.bolumler and c.last_model == "model-b"
+
+
+def test_transient_error_retries_same_model(monkeypatch):
+    monkeypatch.setattr("berrak.llm.time.sleep", lambda s: None)
+    c = make_client(fail_first=True, first_error="503 UNAVAILABLE")
+    c.simplify([{"title": "t", "url": "u", "content": "metin"}], "Ortaokul", topic="x")
+    assert c.client.models.calls == ["model-a", "model-a"] and c.last_model == "model-a"
+
+
+def test_all_models_fail_raises():
+    class Down:
+        calls = []
+
+        def generate_content(self, model, contents, config):
+            raise RuntimeError("404 NOT_FOUND")
+
+    c = make_client()
+    c.client = SimpleNamespace(models=Down())
+    with pytest.raises(LLMError, match="model-a"):
+        c.simplify([{"title": "t", "url": "u", "content": "metin"}], "Ortaokul", topic="x")
 
 
 def test_pipeline_topic(monkeypatch):
@@ -152,11 +182,11 @@ def test_gemini_request_through_real_sdk(monkeypatch):
 
         monkeypatch.setattr(mod.Client, "send", fake_send)
 
-    client = GeminiClient("sahte-anahtar", models=["gemini-3.5-flash"])
+    client = GeminiClient("sahte-anahtar", models=["gemini-3.8-flash"])
     out = client.simplify([{"title": "t", "url": "https://a.org", "content": DEMO_ORIGINAL}], "İlkokul", topic="x")
     assert out.baslik == DEMO_CONTENT.baslik
     url, body = sent[0]
-    assert "models/gemini-3.5-flash:generateContent" in url
+    assert "models/gemini-3.8-flash:generateContent" in url
     assert body["generationConfig"]["responseMimeType"] == "application/json"
     assert "responseSchema" in body["generationConfig"] or "responseJsonSchema" in body["generationConfig"]
     assert "en fazla 8 kelime" in json.dumps(body["systemInstruction"], ensure_ascii=False)

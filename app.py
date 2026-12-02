@@ -27,13 +27,13 @@ st.set_page_config(page_title="Berrak", page_icon=":material/water_drop:", layou
 EXAMPLES = ["Fotosentez nedir?", "Deprem neden olur?", "İklim değişikliği nedir?", "Kurtuluş Savaşı"]
 TEAM = "Ömer Faruk Aşkın, Ali Akpınar, Ali Fuat Akbaş, Emir Muhammet Aran, Atacan Pınar"
 
-# Ateşman bantları: (alt, üst, ad, renk). Zordan kolaya sıcak tondan soğuk tona.
+# Ateşman bantları: (alt, üst, ad, renk). Zordan kolaya bulanık sudan berrak suya.
 BANDS = [
-    (0, 30, "Çok zor", "#F7E2DA"),
-    (30, 50, "Zor", "#F8EDDD"),
-    (50, 70, "Orta", "#EEF2E6"),
-    (70, 90, "Kolay", "#DDEEEB"),
-    (90, 100, "Çok kolay", "#CDE6E4"),
+    (0, 30, "Çok zor", "#E6DFD1"),
+    (30, 50, "Zor", "#E3E4DA"),
+    (50, 70, "Orta", "#DAE9EC"),
+    (70, 90, "Kolay", "#C6E3F3"),
+    (90, 100, "Çok kolay", "#ACD7F0"),
 ]
 
 CSS = """
@@ -41,78 +41,81 @@ CSS = """
 .block-container { max-width: 1160px; padding-top: 2.4rem; padding-bottom: 3rem; }
 [data-testid="stDecoration"] { display: none; }
 header[data-testid="stHeader"] { background: transparent; }
-[data-testid="stSidebar"] { border-right: 1px solid #E3E9EC; }
+[data-testid="stSidebar"] { border-right: 1px solid #D6E6F0; }
 [data-testid="stSidebar"] h3 { font-size: 1.05rem; margin-top: .4rem; }
 
-.brk-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 2rem;
-  border-bottom: 1px solid #E3E9EC; padding-bottom: 1.1rem; margin-bottom: 1.6rem; }
-.brk-word { font-family: Lexend, sans-serif; font-weight: 600; font-size: 2.6rem; line-height: 1;
-  color: #1F2933; letter-spacing: -.01em; }
-.brk-word .s2 { color: #1E6F78; }
-.brk-tag { margin: .55rem 0 0; color: #56636E; font-size: 1.05rem; max-width: 42rem; }
-.brk-course { margin: 0; text-align: right; color: #56636E; font-size: .92rem; line-height: 1.45; }
+.brk-head { display: flex; justify-content: space-between; align-items: center; gap: 2rem;
+  background: #E4F1FA; border: 1px solid #D2E6F3; border-radius: 14px; padding: 1.5rem 1.8rem;
+  margin-bottom: 1.8rem; }
+.brk-brand { display: flex; align-items: center; gap: 1.1rem; }
+.brk-brand svg { flex: none; }
+.brk-word { font-family: Lexend, sans-serif; font-weight: 600; font-size: 2.4rem; line-height: 1;
+  color: #16324A; letter-spacing: -.01em; }
+.brk-tag { margin: .45rem 0 0; color: #3F5B73; font-size: 1.04rem; max-width: 40rem; line-height: 1.45; }
+.brk-course { margin: 0; text-align: right; white-space: nowrap; color: #3F5B73; font-size: .92rem; line-height: 1.5; }
+.brk-course b { color: #16324A; font-weight: 700; }
 
 .brk-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2rem; margin: 2.2rem 0 1.4rem;
-  border-top: 1px solid #E3E9EC; padding-top: 1.4rem; }
-.brk-steps .n { font-family: Lexend, sans-serif; font-weight: 600; color: #1E6F78; font-size: 1.05rem; }
+  border-top: 1px solid #D6E6F0; padding-top: 1.4rem; }
+.brk-steps .n { font-family: Lexend, sans-serif; font-weight: 600; color: #1A6FA3; font-size: 1.05rem; }
 .brk-steps h4 { font-family: Lexend, sans-serif; font-size: 1.05rem; font-weight: 600; margin: .35rem 0 .3rem;
-  color: #1F2933; padding: 0; }
-.brk-steps p { margin: 0; color: #56636E; font-size: .95rem; line-height: 1.5; }
+  color: #16324A; padding: 0; }
+.brk-steps p { margin: 0; color: #4E687E; font-size: .95rem; line-height: 1.5; }
 
-.brk-title { font-family: Lexend, sans-serif; font-weight: 600; font-size: 1.9rem; color: #1F2933;
+.brk-title { font-family: Lexend, sans-serif; font-weight: 600; font-size: 1.9rem; color: #16324A;
   margin: .4rem 0 .2rem; line-height: 1.2; }
-.brk-meta { color: #56636E; margin: 0 0 1.4rem; font-size: .95rem; }
+.brk-meta { color: #4E687E; margin: 0 0 1.4rem; font-size: .95rem; }
 
 .brk-meter { margin: .2rem 0 1.6rem; }
 .brk-meter .top { display: flex; align-items: baseline; gap: 1.2rem; flex-wrap: wrap; margin-bottom: .9rem; }
 .brk-meter .nums { font-family: Lexend, sans-serif; font-weight: 600; font-size: 2.3rem; line-height: 1;
-  color: #1F2933; white-space: nowrap; }
-.brk-meter .nums .was { color: #8A96A0; font-weight: 500; }
-.brk-meter .nums .arrow { color: #8A96A0; font-weight: 400; padding: 0 .35rem; }
-.brk-meter .say { color: #3E4C57; font-size: 1rem; }
-.brk-meter .say b { color: #1F2933; }
+  color: #16324A; white-space: nowrap; }
+.brk-meter .nums .was { color: #8FA5B7; font-weight: 500; }
+.brk-meter .nums .arrow { color: #8FA5B7; font-weight: 400; padding: 0 .35rem; }
+.brk-meter .say { color: #34506A; font-size: 1rem; }
+.brk-meter .say b { color: #16324A; }
 .brk-scale { position: relative; height: 100px; }
 .brk-scale .bar { position: absolute; left: 0; right: 0; top: 26px; height: 22px; border-radius: 6px;
   overflow: hidden; }
 .brk-scale .band { position: absolute; top: 0; bottom: 0; border-right: 2px solid #FFFFFF; }
 .brk-scale .bname { position: absolute; top: 54px; transform: translateX(-50%); font-size: .8rem;
-  color: #6B7781; white-space: nowrap; }
-.brk-scale .gain { position: absolute; top: 35px; height: 4px; background: #1E6F78; border-radius: 2px; }
+  color: #647D92; white-space: nowrap; }
+.brk-scale .gain { position: absolute; top: 35px; height: 4px; background: #1A6FA3; border-radius: 2px; }
 .brk-scale .mk { position: absolute; top: 28px; width: 18px; height: 18px; margin-left: -9px;
   border-radius: 50%; box-sizing: border-box; }
-.brk-scale .mk.was { background: #FFFFFF; border: 3px solid #8A96A0; }
-.brk-scale .mk.now { background: #1E6F78; border: 3px solid #FFFFFF; box-shadow: 0 0 0 2px #1E6F78; }
+.brk-scale .mk.was { background: #FFFFFF; border: 3px solid #8FA5B7; }
+.brk-scale .mk.now { background: #1A6FA3; border: 3px solid #FFFFFF; box-shadow: 0 0 0 2px #1A6FA3; }
 .brk-scale .lbl { position: absolute; font-size: .84rem; white-space: nowrap; top: 2px; }
 .brk-scale .lbl.low { top: 78px; }
-.brk-scale .lbl.was { color: #56636E; }
-.brk-scale .lbl.now { color: #1E6F78; font-weight: 700; }
+.brk-scale .lbl.was { color: #4E687E; }
+.brk-scale .lbl.now { color: #1A6FA3; font-weight: 700; }
 
 [data-testid="stMetricValue"] { font-family: Lexend, sans-serif; font-size: 1.55rem; }
-[data-testid="stMetricLabel"] p { color: #56636E; }
+[data-testid="stMetricLabel"] p { color: #4E687E; }
 
-.brk-box { border: 1px solid #E3E9EC; border-radius: 8px; padding: 1.1rem 1.3rem; background: #FFFFFF;
-  line-height: 1.7; color: #1F2933; }
-.brk-box.src { background: #FAFBFC; color: #3E4C57; font-size: .95rem; line-height: 1.6; }
+.brk-box { border: 1px solid #D6E6F0; border-radius: 10px; padding: 1.1rem 1.3rem; background: #FFFFFF;
+  line-height: 1.7; color: #16324A; }
+.brk-box.src { background: #F3F5F4; color: #34506A; font-size: .95rem; line-height: 1.6; }
 .brk-box .h { font-family: Lexend, sans-serif; font-size: 1.02rem; font-weight: 600; margin: .9rem 0 .3rem; }
 .brk-box .h:first-child { margin-top: 0; }
 .brk-box ul { margin: .2rem 0 .4rem 1.1rem; padding: 0; }
 .brk-box strong { background: linear-gradient(transparent 62%, #FFEFAD 62%); }
 .brk-colhead { font-family: Lexend, sans-serif; font-weight: 600; font-size: 1.05rem; margin: 0; }
-.brk-colsub { color: #56636E; font-size: .9rem; margin: .1rem 0 .7rem; }
+.brk-colsub { color: #4E687E; font-size: .9rem; margin: .1rem 0 .7rem; }
 
 .brk-checks { width: 100%; border-collapse: collapse; font-size: .97rem; }
-.brk-checks td { padding: .6rem .5rem; border-bottom: 1px solid #E8EDF0; vertical-align: top; }
+.brk-checks td { padding: .6rem .5rem; border-bottom: 1px solid #E1EDF4; vertical-align: top; }
 .brk-checks td:nth-child(2) { white-space: nowrap; font-family: Lexend, sans-serif; font-weight: 500;
-  color: #1F2933; }
+  color: #16324A; }
 .brk-checks td:nth-child(3) { white-space: nowrap; text-align: right; }
-.brk-ok { color: #1E6F78; }
-.brk-warn { color: #A4501F; }
+.brk-ok { color: #1A6FA3; }
+.brk-warn { color: #B0502A; }
 
 .brk-sources { margin: 0; padding-left: 1.4rem; }
 .brk-sources li { margin: 0 0 .8rem; }
-.brk-sources .dom { color: #6B7781; font-size: .88rem; }
+.brk-sources .dom { color: #647D92; font-size: .88rem; }
 
-.brk-foot { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid #E3E9EC; color: #6B7781;
+.brk-foot { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid #D6E6F0; color: #647D92;
   font-size: .88rem; line-height: 1.6; }
 
 @media (max-width: 760px) {
@@ -221,7 +224,7 @@ def checks_html(result: Result, level: str) -> str:
 
     def row(name, value, ok, note=""):
         state = '<span class="brk-ok">Uygun</span>' if ok else '<span class="brk-warn">Kontrol et</span>'
-        note = f'<br><span style="color:#6B7781;font-size:.88rem">{note}</span>' if note else ""
+        note = f'<br><span style="color:#647D92;font-size:.88rem">{note}</span>' if note else ""
         return f"<tr><td>{name}{note}</td><td>{value}</td><td>{state}</td></tr>"
 
     rows = [
@@ -282,12 +285,19 @@ st.markdown(CSS, unsafe_allow_html=True)
 st.markdown(
     """
 <div class="brk-head">
-  <div>
-    <div class="brk-word"><span>Ber</span><span class="s2">rak</span></div>
-    <div class="brk-tag">Bir konuyu araştırır ve disleksi ya da DEHB olan okurların rahat okuyacağı
-    sade Türkçeyle anlatır.</div>
+  <div class="brk-brand">
+    <svg width="44" height="54" viewBox="0 0 44 54" aria-hidden="true">
+      <path d="M22 2 C22 2 4 23 4 35 a18 18 0 0 0 36 0 C40 23 22 2 22 2Z" fill="#FFFFFF" stroke="#1A6FA3" stroke-width="3"/>
+      <path d="M12 37 q5 -4 10 0 t10 0" fill="none" stroke="#1A6FA3" stroke-width="2.6" stroke-linecap="round"/>
+      <path d="M14 44 q4 -3 8 0 t8 0" fill="none" stroke="#7DBBE0" stroke-width="2.4" stroke-linecap="round"/>
+    </svg>
+    <div>
+      <div class="brk-word">Berrak</div>
+      <div class="brk-tag">Bir konuyu araştırır, disleksi ya da DEHB olan okurların rahat okuyacağı
+      sade Türkçeyle yeniden yazar.</div>
+    </div>
   </div>
-  <div class="brk-course">BMT 436 Yapay Zekâya Giriş<br>Dönem projesi</div>
+  <div class="brk-course"><b>BMT 436 Yapay Zekâya Giriş</b><br>Dönem projesi, 2026</div>
 </div>
 """,
     unsafe_allow_html=True,
