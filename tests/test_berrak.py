@@ -238,6 +238,7 @@ def test_gemini_request_through_real_sdk(monkeypatch):
     assert body["generationConfig"]["responseMimeType"] == "application/json"
     assert "responseSchema" in body["generationConfig"] or "responseJsonSchema" in body["generationConfig"]
     assert "en fazla 8 kelime" in json.dumps(body["systemInstruction"], ensure_ascii=False)
+    assert "temperature" not in body["generationConfig"]  # Gemini 3 ve sonrası bu ayarı istemiyor
 
 
 def test_tavily_request_params(monkeypatch):

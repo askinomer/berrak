@@ -81,6 +81,7 @@ header[data-testid="stHeader"] { background: transparent; }
 .brk-meter .say { color: #34506A; font-size: 1rem; }
 .brk-meter .say b { color: #16324A; }
 .brk-scale { position: relative; height: 100px; }
+.brk-scale:not(:has(.lbl.low)) { height: 78px; }
 .brk-scale .bar { position: absolute; left: 0; right: 0; top: 26px; height: 22px; border-radius: 6px;
   overflow: hidden; }
 .brk-scale .band { position: absolute; top: 0; bottom: 0; border-right: 2px solid #FFFFFF; }
@@ -97,7 +98,8 @@ header[data-testid="stHeader"] { background: transparent; }
 .brk-scale .lbl.now { color: #1A6FA3; font-weight: 700; }
 
 [data-testid="stMetricValue"] { font-family: Lexend, sans-serif; font-size: 1.55rem; }
-[data-testid="stMetricLabel"] p { color: #4E687E; }
+[data-testid="stMetricValue"] > div { white-space: normal; overflow: visible; line-height: 1.25; }
+[data-testid="stMetricLabel"] p { color: #4E687E; white-space: normal; overflow: visible; }
 
 .brk-box { border: 1px solid #D6E6F0; border-radius: 10px; padding: 1.1rem 1.3rem; background: #FFFFFF;
   line-height: 1.7; color: #16324A; }

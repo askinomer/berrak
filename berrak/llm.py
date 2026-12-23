@@ -138,20 +138,23 @@ class GeminiClient:
         """Modelleri sırayla dener. `avoid`: mümkünse kullanılmayacak model (en sona alınır)."""
         from google.genai import types
 
-        config = types.GenerateContentConfig(
-            system_instruction=system,
-            temperature=temperature,
-            response_mime_type="application/json",
-            response_schema=schema,
-        )
+        def config(model: str) -> types.GenerateContentConfig:
+            return types.GenerateContentConfig(
+                system_instruction=system,
+                # Google, Gemini 3 ve sonrasında sıcaklık ayarının gönderilmemesini istiyor
+                temperature=temperature if model.startswith("gemini-2") else None,
+                response_mime_type="application/json",
+                response_schema=schema,
+            )
+
         errors: list[str] = []
         order = sorted(self.models, key=lambda m: m == avoid)
         for model in order:
-            result = self._try_model(model, user, config, schema, errors)
+            result = self._try_model(model, user, config(model), schema, errors)
             if result is not None:
                 return result
         for model in self._discover(order):
-            result = self._try_model(model, user, config, schema, errors)
+            result = self._try_model(model, user, config(model), schema, errors)
             if result is not None:
                 self.models.insert(0, model)  # sonraki çağrılar doğrudan çalışan modelle başlasın
                 return result

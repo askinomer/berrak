@@ -18,8 +18,8 @@ linkColor = "#1A6FA3"
 borderColor = "#CFE2EE"
 showWidgetBorder = true
 baseRadius = "8px"
-baseFontSize = 16
-font = "Atkinson Hyperlegible Next, sans-serif"
+baseFontSize = 15
+font = "Lexend, sans-serif"
 headingFont = "Lexend, sans-serif"
 headingFontWeights = [600, 600, 500, 500, 500, 500]
 
