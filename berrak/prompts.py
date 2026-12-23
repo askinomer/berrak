@@ -58,6 +58,8 @@ OKUYUCU: {level_desc}
 - Paragraflar en fazla 3 cümle olsun.
 - Sıralı adımları veya listeleri "maddeler" alanına yaz. Madde başına tek cümle.
 - "akilda_kalsin" alanı tek bir cümle olsun: okurun hatırlaması gereken asıl fikir.
+- "sorular" alanına 3 anlama sorusu yaz. Cevap, yazdığın metinde açıkça geçsin. Her soruda 1 doğru,
+  2 yanlış seçenek olsun. Seçenekler kısa ve birbirine yakın uzunlukta olsun. Tuzak soru sorma.
 
 ## Doğruluk kuralları
 - SADECE verilen kaynaklardaki bilgiyi kullan. Kendi bilgini ekleme, uydurma.
@@ -88,6 +90,46 @@ QUERY_PLANNER_PROMPT = """Bir öğrenci şu konuyu öğrenmek istiyor: "{topic}"
 Bu konuyu iyi anlatmak için internette yapılacak en fazla {n} farklı Türkçe arama sorgusu yaz.
 Sorgular kısa olsun (2-6 kelime). Biri konunun tanımını, diğerleri önemli alt başlıklarını
 hedeflesin. Sadece {{"sorgular": [...]}} biçiminde JSON döndür."""
+
+
+# Karşılaştırma deneyi için: Berrak'ın kuralları olmadan, bir kullanıcının yazacağı düz istem
+BASELINE_SYSTEM_PROMPT = """Verilen kaynaklara dayanarak konuyu sade bir Türkçeyle, kolay anlaşılır
+biçimde anlat. Bilgiyi aldığın kaynağı [1], [2] biçiminde göster. Sadece istenen JSON nesnesini döndür."""
+
+REPAIR_PROMPT = """Aşağıdaki metin parçaları bir denetimden geçti ve sorunlu bulundu. Her parçayı,
+yanında yazan sorunu giderecek biçimde yeniden yaz.
+
+- Bilgiyi değiştirme, yeni bilgi ekleme, bilgi atma.
+- Uzun cümleyi en fazla {max_words} kelimelik kısa cümlelere böl.
+- **Kalın** vurguları ve doğru kaynak numaralarını ([1], [2]) koru.
+- Kaynak numarası eksikse bilgiyi kaynaklarda bul ve doğru numarayı ekle. Bulamazsan parçayı aynen bırak.
+- Kaynaklarda geçmeyen bir sayı varsa kaynaktaki doğru sayıyı yaz ya da sayıyı çıkar.
+
+PARÇALAR:
+{items}
+
+KAYNAKLAR:
+{sources}
+
+Sadece {{"duzeltmeler": [{{"no": 1, "metin": "..."}}]}} biçiminde JSON döndür."""
+
+VERIFY_PROMPT = """Aşağıda bir metinden alınmış bilgiler ve bu bilgilerin dayandığı kaynaklar var.
+Her bilgi için kaynaklara bak ve karar ver:
+
+- "destekli": bilgi kaynaklarda açıkça var. Başka kelimelerle söylenmiş olabilir.
+- "kismen": bir kısmı var, bir kısmı yok ya da anlamı kaymış.
+- "desteksiz": kaynaklarda yok ya da kaynakla çelişiyor.
+
+"kanit" alanına kararını dayandırdığın kaynak cümlesini AYNEN kopyala (en fazla 25 kelime).
+Kaynakta yoksa "kanit" alanını boş bırak. Kendi bilgini kullanma, yalnızca kaynaklara bak.
+
+BİLGİLER:
+{items}
+
+KAYNAKLAR:
+{sources}
+
+Sadece {{"denetimler": [{{"no": 1, "karar": "destekli", "kanit": "..."}}]}} biçiminde JSON döndür."""
 
 
 def build_system_prompt(level: str) -> str:

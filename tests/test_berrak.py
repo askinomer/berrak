@@ -6,7 +6,7 @@ import pytest
 from berrak import pipeline, search as search_mod
 from berrak.demo import DEMO_CONTENT, DEMO_ORIGINAL, demo_result
 from berrak.llm import BerrakIcerik, GeminiClient, LLMError, parse_json
-from berrak.readability import analyze, count_syllables, split_sentences, syllabify
+from berrak.readability import analyze, count_syllables, split_sentences, syllabify, words
 from berrak.render import DisplaySettings, render_html
 
 
@@ -34,6 +34,23 @@ def test_count_syllables():
 def test_sentences_keep_abbreviations():
     s = split_sentences("Elma, armut vb. meyveler yararlıdır. Su için!\n- Madde bir\n- Madde iki")
     assert s == ["Elma, armut vb. meyveler yararlıdır.", "Su için!", "Madde bir", "Madde iki"]
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("2. Dünya Savaşı 1945'te bitti. 20. yüzyılda çok şey değişti.", 2),
+    ("M. Kemal Atatürk 1881'de doğdu. Selanik'te büyüdü.", 2),
+    ("Prof. Dr. Ali Bey geldi. M.Ö. 3000 yılında yazı bulundu.", 2),
+    ('Adam "Eve git." dedi. Çocuk gitti.', 2),
+    ('Adam şöyle dedi: "Eve git." Çocuk gitti.', 2),
+    ("Oran %40. Bu çok yüksek.", 2),
+    ("Su kaynar. [1] Buhar olur. [2, 3]", 2),
+])
+def test_sentence_boundaries(text, expected):
+    assert len(split_sentences(text)) == expected
+
+
+def test_numbers_are_not_words():
+    assert words("Cumhuriyet 1923'te kuruldu.") == ["Cumhuriyet", "kuruldu"]
 
 
 def test_atesman_simple_text_is_easier():
@@ -119,8 +136,38 @@ def test_all_models_fail_raises():
         c.simplify([{"title": "t", "url": "u", "content": "metin"}], "Ortaokul", topic="x")
 
 
+def test_discovers_models_when_known_ones_are_gone():
+    """Google model adlarını değiştirirse uygulama erişilebilen Flash modelini kendisi bulur."""
+    class Models:
+        calls = []
+
+        def generate_content(self, model, contents, config):
+            self.calls.append(model)
+            if model != "gemini-4.1-flash":
+                raise RuntimeError("404 NOT_FOUND")
+            return SimpleNamespace(text=json.dumps(DEMO_CONTENT.model_dump(), ensure_ascii=False))
+
+        def list(self):
+            return [SimpleNamespace(name=f"models/{n}") for n in (
+                "gemini-3.9-flash-lite", "gemini-4.1-flash", "gemini-4.1-flash-image", "gemini-4.1-pro", "embedding-1")]
+
+    c = make_client()
+    c.client = SimpleNamespace(models=Models())
+    c.simplify([{"title": "t", "url": "u", "content": "metin"}], "Ortaokul", topic="x")
+    assert Models.calls == ["model-a", "model-b", "gemini-4.1-flash"]
+    assert c.models[0] == "gemini-4.1-flash"  # sonraki çağrı doğrudan bundan başlar
+
+
+def test_verifier_prefers_a_different_model_than_the_writer():
+    c = make_client()
+    c.client.models.generate_content = lambda model, contents, config: (
+        c.client.models.calls.append(model) or SimpleNamespace(text='{"denetimler": []}'))
+    c.verify("1. Bilgi", [{"title": "t", "url": "", "content": "metin"}], writer="model-a")
+    assert c.client.models.calls == ["model-b"]
+
+
 def test_pipeline_topic(monkeypatch):
-    def fake_search(queries, key, max_results):
+    def fake_search(queries, key, max_results, on_step=None):
         return [search_mod.Source("Kaynak", "https://ornek.org", DEMO_ORIGINAL)], "Sahte"
 
     monkeypatch.setattr(pipeline, "search", fake_search)
@@ -131,6 +178,7 @@ def test_pipeline_topic(monkeypatch):
 
 
 def test_search_dedupes_urls(monkeypatch):
+    monkeypatch.setattr(search_mod, "read_page", lambda url: "")
     src = search_mod.Source("A", "https://a.org", "x" * 100)
     monkeypatch.setattr(search_mod, "duckduckgo_search", lambda q, n: [src])
     found, engine = search_mod.search(["q1", "q2"], None)
@@ -148,7 +196,7 @@ def test_deep_search_skips_duplicate_queries(monkeypatch):
     client.plan_queries = lambda topic, n=3: ["fotosentez nedir", "klorofil görevi"]
     calls = []
 
-    def fake_search(queries, key, max_results):
+    def fake_search(queries, key, max_results, on_step=None):
         calls.append(list(queries))
         return [search_mod.Source("Kaynak", "https://ornek.org", DEMO_ORIGINAL)], "Sahte"
 
@@ -260,6 +308,19 @@ def test_render_syllables_and_fonts():
     plain = render_html(r.content, r.sources, DisplaySettings(font="Verdana (sistem)"))
     assert "base64" not in plain
 
+
+def test_dot_syllables_do_not_depend_on_color():
+    r = demo_result()
+    page = render_html(r.content, r.sources, DisplaySettings(syllables=True, syllable_style="Nokta"))
+    assert 'class="s1"' not in page and "dot-sep" in page
+    assert '<span class="sr">Fotosentez</span>' in page  # ekran okuyucu kelimeyi bütün okur
+
+
+def test_quiz_has_one_right_answer_and_skips_broken_questions():
+    c = DEMO_CONTENT.model_copy(deep=True)
+    c.sorular[1].yanlislar = []  # model eksik soru üretirse gösterilmez
+    page = render_html(c, demo_result().sources)
+    assert page.count('class="q"') == 2 and page.count('data-ok="1"') == 2
 
 
 # ---------- Değerlendirme ölçümleri ----------

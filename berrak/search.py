@@ -1,17 +1,25 @@
 """İnternette Türkçe kaynak arama.
 
-Öncelik: Tavily (ücretsiz plan, ayda 1.000 kredi; basic arama = 1 kredi).
-Tavily anahtarı yoksa: DuckDuckGo (anahtar gerektirmez, sadece kısa özetler döner).
+Öncelik: Tavily (ücretsiz plan, ayda 1.000 kredi; basic arama = 1 kredi). Sayfa metnini de verir.
+Tavily anahtarı yoksa: DuckDuckGo (anahtar gerektirmez). DuckDuckGo yalnızca kısa özet döndürdüğü
+için bulunan sayfalar ayrıca açılır ve asıl yazı metinleri okunur (read_page).
 """
 
 from __future__ import annotations
 
 import logging
+import re
+from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass
+from urllib.parse import urlparse
 
 log = logging.getLogger(__name__)
 
-MAX_CHARS_PER_SOURCE = 4000  # LLM'e giden metni sınırlı tutar
+MAX_PAGE_CHARS = 60_000  # tek sayfadan okunacak en fazla metin; modele giden kısmı retrieval.py seçer
+PAGE_TIMEOUT = 8  # saniye
+SKIP_HOSTS = ("youtube.com", "youtu.be", "facebook.com", "instagram.com", "x.com", "twitter.com", "tiktok.com")
+_NOISE_TAGS = ("script", "style", "noscript", "nav", "header", "footer", "aside", "form", "button",
+               "svg", "figure", "iframe", "template")
 
 
 @dataclass
@@ -19,18 +27,14 @@ class Source:
     title: str
     url: str
     content: str
+    full: bool = True  # False: sayfa açılamadı, yalnızca arama motorunun kısa özeti var
 
     def as_dict(self) -> dict:
-        return {"title": self.title, "url": self.url, "content": self.content}
+        return {"title": self.title, "url": self.url, "content": self.content, "full": self.full}
 
 
 class SearchError(RuntimeError):
     pass
-
-
-def _trim(text: str | None, limit: int = MAX_CHARS_PER_SOURCE) -> str:
-    text = (text or "").strip()
-    return text if len(text) <= limit else text[:limit].rsplit(" ", 1)[0] + " …"
 
 
 def tavily_search(query: str, api_key: str, max_results: int = 5) -> list[Source]:
@@ -60,10 +64,70 @@ def tavily_search(query: str, api_key: str, max_results: int = 5) -> list[Source
 
     sources = []
     for r in data.get("results", []):
-        body = r.get("raw_content") or r.get("content") or ""
+        raw = r.get("raw_content") or ""
+        body = raw or r.get("content") or ""
         if len(body) < 80:
             continue
-        sources.append(Source(r.get("title") or r.get("url", ""), r.get("url", ""), _trim(body)))
+        sources.append(Source(r.get("title") or r.get("url", ""), r.get("url", ""),
+                              body[:MAX_PAGE_CHARS], full=bool(raw)))
+    return sources
+
+
+def html_to_text(page: str) -> str:
+    """HTML sayfasındaki paragrafları ve liste maddelerini satır satır verir."""
+    from lxml import html as lxml_html
+
+    try:
+        root = lxml_html.fromstring(re.sub(r"^\s*<\?xml[^>]*\?>", "", page))
+    except Exception:  # boş ya da bozuk sayfa
+        return ""
+    for el in root.xpath("|".join(f"//{t}" for t in _NOISE_TAGS)):
+        if el.getparent() is not None:
+            el.drop_tree()
+    body = root.xpath("//article") or root.xpath("//main") or [root]
+    # Asıl yazı <article> içinde değilse (kısa kalıyorsa) sayfanın tamamına bak
+    for scope in (body, [root]):
+        lines = []
+        for part in scope:
+            for el in part.xpath(".//p|.//li[not(.//p) and not(.//li)]|.//blockquote[not(.//p)]"):
+                line = re.sub(r"\s+", " ", el.text_content()).strip()
+                line = re.sub(r"\[(?:\d+|kaynak belirtilmeli)\]", "", line)  # Vikipedi dipnotları
+                if line:
+                    lines.append(line)
+        text = "\n".join(lines)
+        if len(text) >= 400:
+            return text[:MAX_PAGE_CHARS]
+    return text
+
+
+def read_page(url: str) -> str:
+    """Sayfayı açar ve yazı metnini döndürür. Açılamazsa boş metin döner."""
+    from ddgs import DDGS
+
+    host = urlparse(url).netloc.lower().removeprefix("www.")
+    skip = any(host == h or host.endswith("." + h) for h in SKIP_HOSTS)
+    if skip or not url.startswith(("http://", "https://")) or url.lower().endswith(".pdf"):
+        return ""
+    try:
+        page = DDGS(timeout=PAGE_TIMEOUT).extract(url, "text")["content"]
+    except Exception as exc:
+        log.info("Sayfa okunamadı: %s (%s)", url, exc)
+        return ""
+    return html_to_text(page if isinstance(page, str) else page.decode("utf-8", "replace"))
+
+
+def read_pages(sources: list[Source], reader=None) -> list[Source]:
+    """Sayfaları aynı anda okur. Okunamayan sayfada arama özeti kalır."""
+    reader = reader or read_page
+    pool = ThreadPoolExecutor(max_workers=8)
+    jobs = {pool.submit(reader, s.url): s for s in sources}
+    done, _ = wait(jobs, timeout=PAGE_TIMEOUT + 4)
+    pool.shutdown(wait=False, cancel_futures=True)
+    for job in done:
+        s = jobs[job]
+        text = "" if job.exception() else job.result()
+        if len(text) > max(400, len(s.content)):
+            s.content, s.full = text, True
     return sources
 
 
@@ -77,31 +141,42 @@ def duckduckgo_search(query: str, max_results: int = 6) -> list[Source]:
     except Exception as exc:
         raise SearchError(f"DuckDuckGo araması başarısız: {exc}") from exc
     return [
-        Source(r.get("title", ""), r.get("href", ""), _trim(r.get("body", "")))
+        Source(r.get("title", ""), r.get("href", ""), r.get("body", "").strip(), full=False)
         for r in results
         if r.get("body")
     ]
 
 
-def search(queries: list[str], tavily_key: str | None, max_results: int = 5) -> tuple[list[Source], str]:
+def search(queries: list[str], tavily_key: str | None, max_results: int = 5,
+           on_step=lambda msg: None) -> tuple[list[Source], str]:
     """Bir veya birden fazla sorguyu arar, aynı URL'leri tekilleştirir.
 
+    Tavily hata verirse (kota bitti, anahtar geçersiz) DuckDuckGo ile devam edilir.
     Dönüş: (kaynaklar, kullanılan_motor)
     """
-    engine = "Tavily" if tavily_key else "DuckDuckGo"
-    seen, merged = set(), []
-    errors = []
-    for q in queries:
-        try:
-            batch = tavily_search(q, tavily_key, max_results) if tavily_key else duckduckgo_search(q, max_results)
-        except SearchError as exc:
-            errors.append(str(exc))
-            continue
-        for s in batch:
-            if s.url and s.url not in seen:
-                seen.add(s.url)
-                merged.append(s)
-    if not merged:
-        detail = "; ".join(errors) if errors else "Sonuç bulunamadı."
-        raise SearchError(detail)
-    return merged[: max_results + 3], engine
+    def run(engine_search) -> tuple[list[Source], list[str]]:
+        seen, merged, errors = set(), [], []
+        for q in queries:
+            try:
+                batch = engine_search(q)
+            except SearchError as exc:
+                errors.append(str(exc))
+                continue
+            for s in batch:
+                if s.url and s.url not in seen:
+                    seen.add(s.url)
+                    merged.append(s)
+        return merged[: max_results + 3], errors
+
+    errors: list[str] = []
+    if tavily_key:
+        found, errors = run(lambda q: tavily_search(q, tavily_key, max_results))
+        if found:
+            return found, "Tavily"
+        on_step("Tavily sonuç vermedi, DuckDuckGo deneniyor…")
+
+    found, more = run(lambda q: duckduckgo_search(q, max_results))
+    if not found:
+        raise SearchError("; ".join(errors + more) or "Sonuç bulunamadı.")
+    on_step(f"{len(found)} sayfa okunuyor…")
+    return read_pages(found), "DuckDuckGo"

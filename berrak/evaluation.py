@@ -7,17 +7,19 @@ Hepsi saf fonksiyonlardır; internete çıkmaz.
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass, field
 
-from .llm import BerrakIcerik
+from .llm import BerrakIcerik, Denetim
 from .prompts import LEVELS
-from .readability import split_sentences, words
+from .readability import split_sentences, turkish_lower, words
 
 CITE_RE = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
 BOLD_RE = re.compile(r"\*\*(.+?)\*\*")
 NUM_RE = re.compile(r"\d[\d.,]*\d|\d")
 
 
-def _clean(text: str) -> str:
+def clean(text: str) -> str:
+    """Kaynak numaralarını ve kalın işaretlerini atar."""
     return CITE_RE.sub("", BOLD_RE.sub(r"\1", text or ""))
 
 
@@ -43,7 +45,7 @@ def rule_compliance(c: BerrakIcerik, level: str, n_sources: int) -> dict:
     sent_lens = [len(words(s)) for s in split_sentences(c.plain_text())]
     over = sum(1 for n in sent_lens if n > limit)
     paras = [p for b in c.bolumler for p in b.paragraflar]
-    para_sents = [len(split_sentences(_clean(p))) for p in paras]
+    para_sents = [len(split_sentences(clean(p))) for p in paras]
     para_bold = [len(BOLD_RE.findall(p)) for p in paras]
 
     # Bilgi taşıyan birimler: Kısaca maddeleri, paragraflar ve madde işaretli satırlar
@@ -93,3 +95,80 @@ def number_grounding(c: BerrakIcerik, sources: list[dict]) -> dict:
         "kaynakta_gecen": len(out_nums & src_nums),
         "kaynakta_gecmeyen": sorted(out_nums - src_nums),
     }
+
+
+# ---------- Anlam denetimi ----------
+VERDICTS = ("destekli", "kismen", "desteksiz")
+
+
+@dataclass
+class ClaimCheck:
+    claim: str
+    verdict: str  # destekli | kismen | desteksiz | denetlenmedi
+    evidence: str = ""  # modelin gösterdiği kaynak cümlesi
+    evidence_found: bool = False  # bu cümle kaynakta gerçekten var mı? (programla bakılır)
+    source_no: int = 0
+
+
+@dataclass
+class ClaimReport:
+    checks: list[ClaimCheck] = field(default_factory=list)
+    model: str = ""
+
+    def count(self, verdict: str) -> int:
+        return sum(1 for c in self.checks if c.verdict == verdict)
+
+    @property
+    def supported_pct(self) -> float | None:
+        return _pct(self.count("destekli"), len(self.checks))
+
+
+def claims(c: BerrakIcerik) -> list[str]:
+    """Metindeki bilgi birimleri: Kısaca maddeleri, paragraflar ve maddeler."""
+    found = [*c.kisaca, *[t for b in c.bolumler for t in [*b.paragraflar, *b.maddeler]]]
+    return list(dict.fromkeys(t.strip() for t in found if words(t)))
+
+
+def _norm_words(text: str) -> list[str]:
+    return re.findall(r"\w+", turkish_lower(text))
+
+
+def find_evidence(quote: str, sources: list[dict], min_ratio: float = 0.85) -> int:
+    """Alıntının geçtiği kaynağın numarası; hiçbirinde yoksa 0.
+
+    Model alıntıyı küçük farklarla (tırnak, ek, üç nokta) kopyalayabilir. Bu yüzden aynı uzunluktaki
+    bir metin penceresinde kelimelerin en az %85'inin geçmesi yeterli sayılır.
+    """
+    q = _norm_words(quote)
+    if len(q) < 3:
+        return 0
+    want = set(q)
+    for i, s in enumerate(sources, 1):
+        text = _norm_words(s.get("content", ""))
+        if " ".join(q) in " ".join(text):
+            return i
+        size = len(q) + 3
+        for start in range(0, max(1, len(text) - size + 1)):
+            if len(want & set(text[start : start + size])) >= min_ratio * len(want):
+                return i
+    return 0
+
+
+def build_claim_report(items: list[str], answers: list[Denetim], sources: list[dict], model: str = "") -> ClaimReport:
+    """Modelin kararlarını programla sınar: "destekli" dediği bilginin kanıtı kaynakta yoksa
+    karar "kismen"e düşürülür. Böylece denetçi model de uyduramaz."""
+    by_no = {a.no: a for a in answers}
+    report = ClaimReport(model=model)
+    for i, claim in enumerate(items, 1):
+        a = by_no.get(i)
+        if a is None:
+            report.checks.append(ClaimCheck(clean(claim).strip(), "denetlenmedi"))
+            continue
+        verdict = turkish_lower(a.karar).strip().replace("kısmen", "kismen")
+        if verdict not in VERDICTS:
+            verdict = "kismen"
+        where = find_evidence(a.kanit, sources)
+        if verdict == "destekli" and not where:
+            verdict = "kismen"
+        report.checks.append(ClaimCheck(clean(claim).strip(), verdict, a.kanit.strip(), bool(where), where))
+    return report

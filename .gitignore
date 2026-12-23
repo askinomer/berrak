@@ -5,3 +5,5 @@ __pycache__/
 venv/
 .env
 .streamlit/secrets.toml
+gecmis/
+canli_test_sonuclari/

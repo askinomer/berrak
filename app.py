@@ -6,20 +6,26 @@
 from __future__ import annotations
 
 import html
+import logging
 import os
 import re
+from pathlib import Path
 from urllib.parse import urlparse
 
 import streamlit as st
 
+from berrak import history
 from berrak.demo import demo_result
-from berrak.evaluation import number_grounding, rule_compliance
+from berrak.evaluation import ClaimCheck, number_grounding, rule_compliance
+from berrak.files import FileError, read_upload, unwrap
 from berrak.llm import DEFAULT_MODELS, LLMError
-from berrak.pipeline import Result, run_text, run_topic
+from berrak.pipeline import MAX_PASTED_CHARS, Result, run_text, run_topic, verify_result
 from berrak.prompts import LEVELS
 from berrak.readability import analyze, prose_only
-from berrak.render import FONTS, THEMES, DisplaySettings, render_html
+from berrak.render import FONTS, SYLLABLE_STYLES, THEMES, DisplaySettings, render_html
 from berrak.search import SearchError
+
+log = logging.getLogger("berrak")
 
 st.set_page_config(page_title="Berrak", page_icon=":material/water_drop:", layout="wide",
                    initial_sidebar_state="auto")
@@ -55,7 +61,7 @@ header[data-testid="stHeader"] { background: transparent; }
 .brk-course { margin: 0; text-align: right; white-space: nowrap; color: #3F5B73; font-size: .92rem; line-height: 1.5; }
 .brk-course b { color: #16324A; font-weight: 700; }
 
-.brk-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2rem; margin: 2.2rem 0 1.4rem;
+.brk-steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1.8rem; margin: 2.2rem 0 1.4rem;
   border-top: 1px solid #D6E6F0; padding-top: 1.4rem; }
 .brk-steps .n { font-family: Lexend, sans-serif; font-weight: 600; color: #1A6FA3; font-size: 1.05rem; }
 .brk-steps h4 { font-family: Lexend, sans-serif; font-size: 1.05rem; font-weight: 600; margin: .35rem 0 .3rem;
@@ -111,9 +117,26 @@ header[data-testid="stHeader"] { background: transparent; }
 .brk-ok { color: #1A6FA3; }
 .brk-warn { color: #B0502A; }
 
+.brk-sub { font-family: Lexend, sans-serif; font-weight: 600; font-size: 1.2rem; color: #16324A; margin: 1.4rem 0 0; }
+.brk-fix { border-left: 3px solid #7DBBE0; padding: .1rem 0 .1rem .9rem; margin: 0 0 1rem; line-height: 1.6; }
+.brk-fix .old { color: #647D92; text-decoration: line-through; text-decoration-color: #B9CBD8; }
+.brk-fix .why { color: #647D92; font-size: .86rem; }
+.brk-claim { padding: .65rem 0; border-bottom: 1px solid #E1EDF4; line-height: 1.55; display: grid;
+  grid-template-columns: 9.5rem 1fr; gap: 1rem; }
+.brk-claim .ev { color: #647D92; font-size: .88rem; }
+.brk-claim .v { font-weight: 700; }
+
 .brk-sources { margin: 0; padding-left: 1.4rem; }
 .brk-sources li { margin: 0 0 .8rem; }
 .brk-sources .dom { color: #647D92; font-size: .88rem; }
+
+/* Streamlit'in İngilizce dosya seçme yazıları */
+[data-testid="stFileUploaderDropzone"] button p { font-size: 0; }
+[data-testid="stFileUploaderDropzone"] button p::after { content: "Dosya seç"; font-size: .95rem; }
+[data-testid="stFileUploaderDropzoneInstructions"] { font-size: 0; }
+[data-testid="stFileUploaderDropzoneInstructions"] * { font-size: 0 !important; }
+[data-testid="stFileUploaderDropzoneInstructions"]::after { content: "PDF ya da metin dosyası, en fazla 20 MB";
+  font-size: .9rem; color: #4E687E; }
 
 .brk-foot { margin-top: 3rem; padding-top: 1rem; border-top: 1px solid #D6E6F0; color: #647D92;
   font-size: .88rem; line-height: 1.6; }
@@ -122,6 +145,7 @@ header[data-testid="stHeader"] { background: transparent; }
   .brk-head { flex-direction: column; align-items: flex-start; }
   .brk-course { text-align: left; }
   .brk-steps { grid-template-columns: 1fr; gap: 1rem; }
+  .brk-claim { grid-template-columns: 1fr; gap: .2rem; }
 }
 </style>
 """
@@ -134,6 +158,34 @@ def secret(name: str) -> str:
     except Exception:  # secrets.toml yoksa
         value = ""
     return value or os.environ.get(name, "")
+
+
+def is_local() -> bool:
+    """Uygulama kullanıcının kendi bilgisayarında mı açık?
+
+    Anahtarı diske yazmak ve geçmişi göstermek yalnızca bu durumda güvenlidir. Adres başlığı tek başına
+    taklit edilebileceği için istemcinin IP adresine de bakılır (Streamlit yerel erişimde None döndürür).
+    """
+    try:
+        host = urlparse(st.context.url or "").hostname
+        return host in ("localhost", "127.0.0.1", "::1") and st.context.ip_address is None
+    except Exception:
+        return False
+
+
+def remember_key(name: str, value: str) -> None:
+    """Anahtarı .streamlit/secrets.toml dosyasına yazar (.gitignore içinde, GitHub'a gitmez)."""
+    path = Path(__file__).parent / ".streamlit" / "secrets.toml"
+    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    lines = [ln for ln in lines if not re.match(rf"\s*{name}\s*=", ln)]
+    lines.append(f'{name} = "{value}"')
+    path.touch(mode=0o600, exist_ok=True)
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def error_text(exc: Exception) -> str:
+    """Hata ayrıntısı; içinde anahtar varsa gizlenir."""
+    return re.sub(r"(AIza|tvly-)[\w-]+", r"\1***", str(exc))[:600]
 
 
 def num(x: float, digits: int = 1) -> str:
@@ -233,13 +285,38 @@ def checks_html(result: Result, level: str) -> str:
         row("Kaynak numarası taşıyan bilgi", f"%{num(k['kaynakli_birim_yuzde'] or 0, 0)}",
             (k["kaynakli_birim_yuzde"] or 0) >= 90, "Kısaca maddeleri, paragraflar ve maddeler"),
         row("Var olmayan kaynağa verilen numara", str(k["gecersiz_kaynak_no"]), k["gecersiz_kaynak_no"] == 0),
-        row("Kaynakta geçen sayılar", f"{n['kaynakta_gecen']} / {n['sayi']}", n["kaynakta_gecen"] == n["sayi"],
+        row("Kaynakta geçen sayılar", f"{n['kaynakta_gecen']} / {n['sayi']}" if n["sayi"] else "Metinde sayı yok", n["kaynakta_gecen"] == n["sayi"],
             "2 ve daha fazla basamaklı sayılar"
             + (f"; eşleşmeyen: {', '.join(n['kaynakta_gecmeyen'])}" if n["kaynakta_gecmeyen"] else "")),
         row("3 cümleden uzun paragraf", str(k["uc_cumleyi_asan_paragraf"]), k["uc_cumleyi_asan_paragraf"] == 0),
         row("Bölüm sayısı", f"{k['bolum_sayisi']} (en fazla {k['bolum_siniri']})", k["bolum_siniri_uygun"]),
     ]
     return '<table class="brk-checks">' + "".join(rows) + "</table>"
+
+
+def fixes_html(result: Result) -> str:
+    out = []
+    for f in result.fixes:
+        out.append(f'<div class="brk-fix"><span class="old">{rich(f.before)}</span><br>{rich(f.after)}'
+                   f'<br><span class="why">Sorun: {html.escape("; ".join(f.reasons))}</span></div>')
+    return "".join(out)
+
+
+def claims_html(checks: list[ClaimCheck]) -> str:
+    names = {"destekli": ("Kaynakta var", "brk-ok"), "kismen": ("Kontrol et", "brk-warn"),
+             "desteksiz": ("Kaynakta yok", "brk-warn"), "denetlenmedi": ("Denetlenmedi", "brk-warn")}
+    rows = []
+    for c in checks:
+        label, cls = names[c.verdict]
+        if c.evidence_found:
+            ev = f"[{c.source_no}] numaralı kaynak: “{html.escape(c.evidence)}”"
+        elif c.evidence:
+            ev = "Modelin gösterdiği kanıt kaynak metinde bulunamadı."
+        else:
+            ev = "Kaynakta karşılığı gösterilemedi."
+        rows.append(f'<div class="brk-claim"><span class="v {cls}">{label}</span>'
+                    f'<span>{html.escape(c.claim)}<br><span class="ev">{ev}</span></span></div>')
+    return "".join(rows)
 
 
 # ---------- Kenar çubuğu ----------
@@ -250,33 +327,49 @@ with st.sidebar:
     theme = st.selectbox("Renk teması", list(THEMES), index=0)
     font_size = st.slider("Yazı boyutu", 15, 28, 19)
     line_height = st.slider("Satır aralığı", 1.4, 2.4, 1.8, 0.1)
-    letter_spacing = st.slider("Harf aralığı", 0.0, 0.12, 0.03, 0.01)
-    syllables = st.toggle("Hecelere ayır", help="Uzun kelimelerin hecelerini iki renkle gösterir.")
+    letter_spacing = st.slider("Harf aralığı", 0.0, 0.20, 0.03, 0.01,
+                               help="Araştırmada denenen geniş aralık 0,18 düzeyindedir (Zorzi ve ark., 2012).")
+    syllables = st.toggle("Hecelere ayır", help="Uzun kelimeleri hecelerine ayırarak gösterir.")
+    syllable_style = st.selectbox("Hece gösterimi", SYLLABLE_STYLES, disabled=not syllables,
+                                  help="Renkleri ayırt etmekte zorlanan okurlar için: Nokta")
     syllable_min = st.slider("En az kaç heceli kelimeler", 2, 5, 3, disabled=not syllables)
     focus_mode = st.toggle("Odak modu", help="Bölümleri tek tek gösterir.")
     reading_ruler = st.toggle("Okuma cetveli", help="Fareyi izleyen bir şerit, okunan satırı belirginleştirir.")
 
     st.divider()
+    local = is_local()
+    if local and (saved := history.entries()):
+        with st.expander("Son sayfalar", expanded=False):
+            st.caption("Bu bilgisayarda kayıtlı. İnternetsiz de açılır.")
+            for e in saved[:10]:
+                if st.button(e.label, key=f"h-{e.path.name}", type="tertiary"):
+                    st.session_state.result = history.load(e.path)
+                    st.rerun()
+            if st.button("Kayıtları sil"):
+                history.clear()
+                st.rerun()
+
     # Kayıtlı anahtarlar (secrets.toml / ortam değişkeni) sunucuda kalır, tarayıcıya hiç gönderilmez.
-    server_gemini, server_tavily = secret("GEMINI_API_KEY"), secret("TAVILY_API_KEY")
-    with st.expander("Bağlantı ayarları", expanded=not server_gemini):
-        if server_gemini:
-            st.caption("Kayıtlı anahtarlar kullanılıyor. İstersen başka bir anahtar yazabilirsin.")
-        gemini_input = st.text_input("Gemini API anahtarı", type="password",
-                                     placeholder="Kayıtlı anahtar kullanılıyor" if server_gemini else "AIza…",
-                                     help="Ücretsiz: https://aistudio.google.com/apikey")
+    gemini_key = st.session_state.get("gemini_key") or secret("GEMINI_API_KEY")
+    with st.expander("Bağlantı ayarları"):
+        if gemini_key:
+            st.caption("Gemini anahtarı hazır.")
+            if st.button("Başka anahtar kullan"):
+                st.session_state.change_key = True
+        else:
+            st.caption("Gemini anahtarı henüz girilmedi.")
+        server_tavily = secret("TAVILY_API_KEY")
         tavily_input = st.text_input("Tavily API anahtarı (isteğe bağlı)", type="password",
                                      placeholder="Kayıtlı anahtar kullanılıyor" if server_tavily else "tvly-…",
                                      help="Boş bırakılırsa arama DuckDuckGo ile yapılır.")
         model_text = st.text_input("Model sırası", value=", ".join(DEFAULT_MODELS),
-                                   help="İlk model kota hatası verirse sıradakine geçilir.")
-    gemini_key = gemini_input.strip() or server_gemini
+                                   help="Bir model kota hatası verirse sıradakine geçilir.")
     tavily_key = tavily_input.strip() or server_tavily
     models = tuple(m.strip() for m in model_text.split(",") if m.strip()) or tuple(DEFAULT_MODELS)
 
 settings = DisplaySettings(
     font=font, font_size=font_size, line_height=line_height, letter_spacing=letter_spacing,
-    theme=theme, syllables=syllables, syllable_min=syllable_min,
+    theme=theme, syllables=syllables, syllable_min=syllable_min, syllable_style=syllable_style,
     focus_mode=focus_mode, reading_ruler=reading_ruler,
 )
 
@@ -305,7 +398,7 @@ st.markdown(
 
 
 # ---------- Giriş ----------
-def run(kind: str, payload: str, level: str, deep: bool) -> None:
+def run(kind: str, payload: str, level: str, deep: bool = False) -> None:
     key = (kind, payload, level, deep, models, bool(tavily_key))
     cache = st.session_state.setdefault("cache", {})
     if key not in cache:
@@ -318,92 +411,142 @@ def run(kind: str, payload: str, level: str, deep: bool) -> None:
                     r = run_text(payload, level, gemini_key, models=list(models), on_step=status.write)
             except SearchError as exc:
                 status.update(label="Arama yapılamadı", state="error")
-                st.error(f"Arama yapılamadı. İnternet bağlantısını ve Tavily anahtarını kontrol et.\n\n{exc}")
+                st.error(f"Arama yapılamadı. İnternet bağlantını kontrol edip tekrar dene.\n\n{error_text(exc)}")
                 return
             except LLMError as exc:
                 status.update(label="Metin sadeleştirilemedi", state="error")
-                msg = str(exc)
-                if re.search(r"429|quota|RESOURCE_EXHAUSTED", msg, re.I):
-                    st.error("Gemini ücretsiz kotası doldu. Bir dakika bekleyip tekrar dene.")
-                elif re.search(r"API key|401|403|PERMISSION", msg, re.I):
-                    st.error("Gemini API anahtarı geçersiz görünüyor. Bağlantı ayarlarından kontrol et.")
-                else:
-                    st.error(f"Gemini yanıt vermedi.\n\n{msg}")
+                show_llm_error(exc)
+                return
+            except Exception as exc:  # beklenmeyen hata: uygulama çökmesin
+                log.exception("Beklenmeyen hata")
+                status.update(label="Bir sorun çıktı", state="error")
+                st.error(f"Beklenmeyen bir hata oluştu. Tekrar dene.\n\n{error_text(exc)}")
                 return
             status.update(label="Hazır", state="complete", expanded=False)
         cache[key] = r
+        if local:
+            try:
+                history.save(r)
+            except OSError as exc:
+                log.warning("Geçmişe kaydedilemedi: %s", exc)
     st.session_state.result = cache[key]
-    st.session_state.result_level = level
 
+
+def show_llm_error(exc: LLMError) -> None:
+    msg = str(exc)
+    if re.search(r"API.?key|API_KEY|\b401\b|\b403\b|PERMISSION", msg, re.I):
+        st.error("Gemini anahtarı kabul edilmedi. Kenar çubuğundaki Bağlantı ayarlarından başka bir anahtar gir.")
+    elif re.search(r"429|quota|RESOURCE_EXHAUSTED", msg, re.I):
+        st.error("Gemini'nin ücretsiz kotası doldu. Bir dakika bekleyip tekrar dene; günlük kota dolduysa yarın yenilenir.")
+    else:
+        st.error(f"Gemini yanıt vermedi. İnternet bağlantını kontrol edip tekrar dene.\n\n{error_text(exc)}")
+
+
+if not gemini_key or st.session_state.get("change_key"):
+    with st.form("key_form", clear_on_submit=True):
+        st.markdown("**Canlı arama için Gemini API anahtarı gir**  \n"
+                    "Anahtar ücretsizdir ve kredi kartı istemez: "
+                    "[aistudio.google.com/apikey](https://aistudio.google.com/apikey)")
+        k1, k2 = st.columns([5, 1], vertical_alignment="bottom")
+        new_key = k1.text_input("Gemini API anahtarı", type="password", placeholder="AIza…")
+        keep = st.checkbox("Bu bilgisayarda hatırla", value=True) if local else False
+        if k2.form_submit_button("Kaydet", width="stretch"):
+            new_key = new_key.strip()
+            if re.fullmatch(r"[\w.\-]{20,200}", new_key):
+                st.session_state.gemini_key = new_key
+                st.session_state.change_key = False
+                if keep:
+                    remember_key("GEMINI_API_KEY", new_key)
+                st.rerun()
+            st.error("Bu bir Gemini anahtarına benzemiyor. Anahtarın tamamını kopyaladığından emin ol.")
 
 mode = st.segmented_control("Ne sadeleştirilsin?", ["Bir konu", "Kendi metnim"], default="Bir konu",
                             label_visibility="collapsed") or "Bir konu"
+# İlerleme ve uyarılar hep bu kutuda gösterilir. Kutu her çalışmada yerinde durduğu için aşağıdaki
+# sekmeler yeniden kurulmaz; kullanıcı ayar değiştirince açık sekme ve kaydırma konumu korunur.
+NO_KEY = "Önce yukarıya Gemini API anahtarını gir ya da aşağıdaki hazır örneği aç."
 
 if mode == "Bir konu":
     pick = st.pills("Örnek konular", EXAMPLES, label_visibility="collapsed")
     with st.form("topic_form", border=False):
         c1, c2 = st.columns([5, 1], vertical_alignment="bottom")
-        topic = c1.text_input("Ne öğrenmek istiyorsun?", value=pick or "",
+        topic = c1.text_input("Ne öğrenmek istiyorsun?", value=pick or "", max_chars=200,
                               placeholder="Örneğin: Deprem neden olur?")
-        go = c2.form_submit_button("Sadeleştir", type="primary", disabled=not gemini_key,
-                                   use_container_width=True)
+        go = c2.form_submit_button("Sadeleştir", type="primary", width="stretch")
         l1, l2 = st.columns([3, 2], vertical_alignment="bottom")
         level = l1.segmented_control("Okuma seviyesi", list(LEVELS), default="Ortaokul") or "Ortaokul"
         deep = l2.toggle("Kapsamlı arama", help="Konuyu 3 ayrı sorguyla arar; daha fazla kaynak bulur.")
-    if go and topic.strip():
-        run("konu", topic.strip(), level, deep)
+    with st.container():
+        if go and not topic.strip():
+            st.warning("Bir konu yaz ya da yukarıdaki örneklerden birini seç.")
+        elif go and not gemini_key:
+            st.warning(NO_KEY)
+        elif go:
+            run("konu", topic.strip(), level, deep)
 else:
     with st.form("text_form", border=False):
-        pasted = st.text_area("Sadeleştirmek istediğin metni yapıştır", height=200,
+        pasted = st.text_area("Sadeleştirmek istediğin metni yapıştır", height=180,
                               placeholder="Ders kitabından, haberden ya da bir web sayfasından bir metin…")
-        l1, l2 = st.columns([3, 1], vertical_alignment="bottom")
+        upload = st.file_uploader("Ya da bir dosya seç", type=["pdf", "txt", "md"])
+        l1, l2 = st.columns([5, 1], vertical_alignment="bottom")
         level = l1.segmented_control("Okuma seviyesi", list(LEVELS), default="Ortaokul") or "Ortaokul"
-        go_text = l2.form_submit_button("Sadeleştir", type="primary", disabled=not gemini_key,
-                                        use_container_width=True)
-    if go_text and pasted.strip():
-        run("metin", pasted.strip(), level, False)
+        go_text = l2.form_submit_button("Sadeleştir", type="primary", width="stretch")
+    with st.container():
+        if go_text:
+            try:
+                text = read_upload(upload.name, upload.getvalue()) if upload else unwrap(pasted)
+            except FileError as exc:
+                st.error(str(exc))
+                text = None
+            if text is None:
+                pass
+            elif len(text.split()) < 10:
+                st.warning("Metin çok kısa. En az birkaç cümle yapıştır ya da bir dosya seç.")
+            elif not gemini_key:
+                st.warning(NO_KEY)
+            else:
+                if len(text) > MAX_PASTED_CHARS:
+                    st.info(f"Metin uzun olduğu için ilk {MAX_PASTED_CHARS // 1000} bin karakteri sadeleştirildi. "
+                            "Kalanını ayrı bir parça olarak yükleyebilirsin.")
+                run("metin", text, level)
 
 result: Result | None = st.session_state.get("result")
-
-if not gemini_key:
-    st.info("Canlı arama için kenar çubuğundaki Bağlantı ayarlarına bir Gemini API anahtarı gir. "
-            "Anahtar olmadan da hazır örneği açabilirsin.", icon=":material/key:")
 
 # ---------- Boş durum ----------
 if not result:
     st.markdown(
         """
 <div class="brk-steps">
-  <div><span class="n">1</span><h4>Kaynakları bulur</h4>
-    <p>Konuyu internette arar ve Türkçe kaynakların metinlerini toplar.</p></div>
-  <div><span class="n">2</span><h4>Sade bir dille yeniden yazar</h4>
-    <p>Disleksi ve DEHB yazım kurallarına göre kısa cümleler, kısa bölümler ve bir özet hazırlar.</p></div>
-  <div><span class="n">3</span><h4>Okunabilirliği ölçer</h4>
-    <p>Ateşman formülüyle önceki ve sonraki zorluğu karşılaştırır, kuralları denetler.</p></div>
+  <div><span class="n">1</span><h4>Kaynakları okur</h4>
+    <p>Konuyu Türkçe sayfalarda arar ve yazıların metnini alır.</p></div>
+  <div><span class="n">2</span><h4>İlgili yerleri seçer</h4>
+    <p>Menüleri ve reklamları atar, konuyu en iyi anlatan paragrafları ayırır.</p></div>
+  <div><span class="n">3</span><h4>Sade dille yazar</h4>
+    <p>Kısa cümleler, kısa bölümler, bir özet ve anlama soruları hazırlar.</p></div>
+  <div><span class="n">4</span><h4>Denetler ve ölçer</h4>
+    <p>Kurala uymayan yerleri düzeltir, okunabilirliği önce ve sonra ölçer.</p></div>
 </div>
 """,
         unsafe_allow_html=True,
     )
     if st.button("Hazır örneği aç", help="İnternete bağlanmadan, önceden hazırlanmış bir sonucu gösterir."):
         st.session_state.result = demo_result()
-        st.session_state.result_level = "İlkokul"
         st.rerun()
 
 # ---------- Sonuç ----------
 if result:
     b, a = result.before, result.after
-    level_used = st.session_state.get("result_level", "Ortaokul")
     if result.is_demo:
-        meta = "Hazır örnek: canlı arama yapılmadı."
+        meta = "Hazır örnek: elle yazıldı, canlı arama yapılmadı."
     elif result.engine == "—":
-        meta = f"Yapıştırılan metin, {level_used} seviyesi."
+        meta = f"Kendi metnin, {result.level} seviyesi."
     else:
-        meta = f"{len(result.sources)} kaynak, {result.engine} araması, {level_used} seviyesi."
+        meta = f"{len(result.sources)} kaynak, {result.engine} araması, {result.level} seviyesi."
 
     t1, t2 = st.columns([5, 1], vertical_alignment="bottom")
     t1.markdown(f'<div class="brk-title">{html.escape(result.content.baslik)}</div>'
                 f'<div class="brk-meta">{html.escape(meta)}</div>', unsafe_allow_html=True)
-    if t2.button("Temizle", use_container_width=True):
+    if t2.button("Kapat", width="stretch"):
         st.session_state.pop("result", None)
         st.rerun()
 
@@ -424,10 +567,8 @@ if result:
 
     with tab_page:
         st.iframe(page, height=900)
-        ascii_title = (result.content.baslik.lower().replace("̇", "")
-                       .translate(str.maketrans("çğıöşüâîû", "cgiosuaiu")))
-        slug = re.sub(r"[^a-z0-9]+", "-", ascii_title).strip("-") or "berrak"
-        st.download_button("Sayfayı indir (HTML)", page, file_name=f"berrak-{slug}.html", mime="text/html")
+        st.download_button("Sayfayı indir (HTML)", page, mime="text/html",
+                           file_name=f"berrak-{history.slugify(result.content.baslik)}.html")
 
     with tab_cmp:
         left, right = compare_texts(result)
@@ -440,34 +581,75 @@ if result:
                     f'<div class="brk-box">{right}</div>', unsafe_allow_html=True)
 
     with tab_check:
-        st.markdown(checks_html(result, level_used), unsafe_allow_html=True)
-        limit = LEVELS[level_used]["max_words"]
+        st.markdown(checks_html(result, result.level), unsafe_allow_html=True)
+        limit = LEVELS[result.level]["max_words"]
         long_ones = analyze(result.content.plain_text(), long_sentence_limit=limit).long_sentences
         if long_ones:
             st.markdown(f"**{limit} kelimeden uzun cümleler**")
             for s in long_ones:
                 st.markdown(f"- {s}")
-        details = [f"Arama motoru: {result.engine}", f"Model: {result.model or '—'}"]
-        if result.queries and not result.is_demo:
-            details.append("Arama sorguları: " + ", ".join(result.queries))
-        st.caption("  \n".join(details))
+
+        if not result.is_demo:
+            st.markdown('<div class="brk-sub">Otomatik düzeltme</div>', unsafe_allow_html=True)
+            if result.flagged:
+                st.caption(f"İlk denetimde {result.flagged} parça kurala uymadı, {len(result.fixes)} tanesi düzeltildi.")
+                if result.fixes:
+                    with st.expander("Düzeltilen cümleleri göster"):
+                        st.markdown(fixes_html(result), unsafe_allow_html=True)
+            else:
+                st.caption("Modelin ilk yazdığı metin bütün kurallara uydu, düzeltme gerekmedi.")
+
+            st.markdown('<div class="brk-sub">Anlam denetimi</div>', unsafe_allow_html=True)
+            report = result.claims
+            if report is None:
+                st.caption("Metindeki her bilginin kaynakta karşılığı var mı? İkinci bir model karşılaştırır, "
+                           "gösterdiği kanıtın kaynakta gerçekten geçip geçmediğine program bakar.")
+                if st.button("Anlamı denetle", disabled=not gemini_key):
+                    with st.spinner("Bilgiler kaynaklarla karşılaştırılıyor…"):
+                        try:
+                            result.claims = verify_result(result, gemini_key, list(models))
+                        except LLMError as exc:
+                            show_llm_error(exc)
+                        else:
+                            if local and result.saved_as:
+                                history.save(result)
+                            st.rerun()
+            else:
+                st.caption(f"{len(report.checks)} bilgiden {report.count('destekli')} tanesinin karşılığı kaynakta "
+                           f"bulundu. Denetleyen model: {report.model}")
+                doubtful = [c for c in report.checks if c.verdict != "destekli"]
+                if doubtful:
+                    st.markdown(claims_html(doubtful), unsafe_allow_html=True)
+                with st.expander("Kaynakta bulunan bilgileri ve kanıtlarını göster"):
+                    st.markdown(claims_html([c for c in report.checks if c.verdict == "destekli"]),
+                                unsafe_allow_html=True)
+
+            details = [f"Arama motoru: {result.engine}", f"Yazan model: {result.model or '—'}"]
+            if result.queries:
+                details.append("Arama sorguları: " + ", ".join(result.queries))
+            st.caption("  \n".join(details))
 
     with tab_src:
+        sel = result.selection
+        if sel.get("secilen"):
+            st.caption(f"Sayfalardaki {sel['parca']} paragraftan konuyla en ilgili {sel['secilen']} tanesi seçildi "
+                       "ve modele yalnızca bunlar gönderildi.")
         items = []
         for i, s in enumerate(result.sources, 1):
             title = html.escape(s.get("title") or s.get("url") or f"Kaynak {i}")
             url = s.get("url") or ""
             if url.startswith(("http://", "https://")):
                 dom = html.escape(urlparse(url).netloc.removeprefix("www."))
+                kind = "" if s.get("full", True) else ", yalnızca kısa özet okunabildi"
                 items.append(f'<li><a href="{html.escape(url)}" target="_blank" rel="noopener">{title}</a>'
-                             f'<br><span class="dom">{dom}</span></li>')
+                             f'<br><span class="dom">{dom}{kind}</span></li>')
             else:
                 items.append(f"<li>{title}</li>")
         st.markdown(f'<ol class="brk-sources">{"".join(items)}</ol>', unsafe_allow_html=True)
-        with st.expander("Kaynak metinleri göster"):
+        with st.expander("Modele gönderilen metinleri göster"):
             for i, s in enumerate(result.sources, 1):
                 st.markdown(f"**[{i}] {s.get('title', '')}**")
-                st.caption(s["content"][:1200] + ("…" if len(s["content"]) > 1200 else ""))
+                st.text(s["content"])
 
 st.markdown(
     f"""<div class="brk-foot">Berrak tanı koymaz, yalnızca okumayı kolaylaştırır. Metinler bir dil modeliyle

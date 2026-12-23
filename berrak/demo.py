@@ -1,6 +1,7 @@
 """API anahtarı olmadan arayüzü gösterebilmek için hazır örnek içerik.
 
-Sunumda internet veya kota sorunu çıkarsa yedek olarak da kullanılabilir.
+Sunumda internet veya kota sorunu çıkarsa yedek olarak da kullanılabilir. Kaynak metin de
+sade metin de elle yazıldı; modelin çıktısı değildir ve arayüzde böyle belirtilir.
 """
 
 from .llm import BerrakIcerik
@@ -9,7 +10,7 @@ from .pipeline import Result, _finish
 DEMO_TOPIC = "Fotosentez nedir?"
 
 # Ateşman karşılaştırması için ansiklopedik üslupta yazılmış örnek "kaynak" metni
-DEMO_ORIGINAL = (
+DEMO_PARAGRAPH = (  # canlı testte "yapıştırılan metin" olarak da kullanılır
     "Fotosentez, klorofil pigmentine sahip olan bitkiler, algler ve bazı bakteriler tarafından "
     "güneş ışığından elde edilen enerjinin kullanılmasıyla, atmosferden alınan karbondioksit ile "
     "kökler vasıtasıyla topraktan emilen suyun, kloroplast organellerinde gerçekleşen bir dizi "
@@ -20,15 +21,25 @@ DEMO_ORIGINAL = (
     "yaşamlarını sürdürebilmeleri açısından vazgeçilmez bir öneme sahip bulunmaktadır."
 )
 
+DEMO_ORIGINAL = DEMO_PARAGRAPH + "\n" + (
+    "Yunanca kökenli olup ışık anlamına gelen \"foto\" ile birleştirme anlamına gelen \"sentez\" "
+    "sözcüklerinin bir araya getirilmesiyle oluşturulan bu terim, ışık aracılığıyla gerçekleştirilen "
+    "birleştirme işlemini ifade etmektedir. Klorofil pigmenti, ışığı soğurma görevini yerine "
+    "getirmesinin yanı sıra bitkilere karakteristik yeşil rengini kazandırmaktadır. Bitkiler tarafından "
+    "üretilen organik bileşikler, otçul canlılar tarafından tüketilmeleri yoluyla besin zincirinin "
+    "sonraki basamaklarına aktarılmakta olduğundan fotosentez, besin zincirinin başlangıç noktasını "
+    "oluşturmaktadır."
+)
+
 DEMO_SOURCES = [
-    {"title": "Fotosentez – Vikipedi", "url": "https://tr.wikipedia.org/wiki/Fotosentez", "content": DEMO_ORIGINAL},
+    {"title": "Örnek ansiklopedi metni (proje ekibi yazdı)", "url": "", "content": DEMO_ORIGINAL, "full": True},
 ]
 
 DEMO_CONTENT = BerrakIcerik.model_validate({
     "baslik": "Fotosentez nedir?",
     "kisaca": [
         "Fotosentez, bitkilerin kendi besinini üretmesidir. [1]",
-        "Bitkiler bunun için **güneş ışığı**, su ve karbondioksit kullanır. [1]",
+        "Bunun için **güneş ışığı**, su ve karbondioksit kullanırlar. [1]",
         "Sonunda şeker ve **oksijen** oluşur. [1]",
     ],
     "bolumler": [
@@ -36,57 +47,62 @@ DEMO_CONTENT = BerrakIcerik.model_validate({
             "baslik": "Fotosentez ne demek?",
             "ozet": "Fotosentez, ışık yardımıyla besin yapmak demektir.",
             "paragraflar": [
-                "Kelime iki parçadan oluşur. \"Foto\" ışık demektir. \"Sentez\" ise birleştirmek demektir.",
-                "Bitkiler bizim gibi yemek yiyemez. Bu yüzden besinlerini **kendileri üretir**. [1]",
+                "Kelime iki parçadan oluşur. \"Foto\" ışık demektir. \"Sentez\" ise birleştirmek demektir. [1]",
+                "Bitkiler besinlerini **kendileri üretir**. Bazı bakteriler de bunu yapar. [1]",
             ],
             "maddeler": [],
         },
         {
             "baslik": "Bitkinin nelere ihtiyacı var?",
-            "ozet": "Fotosentez için 3 şey gerekir.",
-            "paragraflar": [
-                "Bir de yeşil bir madde gerekir. Bu maddenin adı **klorofil**. Klorofil ışığı yakalar. [1]",
-            ],
+            "ozet": "Fotosentez için 4 şey gerekir.",
+            "paragraflar": [],
             "maddeler": [
-                "**Güneş ışığı** enerjiyi verir.",
-                "**Su** kökler yoluyla topraktan gelir. [1]",
+                "**Güneş ışığı** enerjiyi verir. [1]",
+                "**Su**, topraktan kökler yoluyla gelir. [1]",
                 "**Karbondioksit** havadan gelir. [1]",
+                "**Klorofil** ışığı yakalar. Bitkiye yeşil rengini de verir. [1]",
             ],
         },
         {
             "baslik": "Fotosentez nasıl olur?",
-            "ozet": "Fotosentez yaprakta adım adım olur.",
+            "ozet": "Fotosentez adım adım olur.",
             "paragraflar": [
-                "Yaprağın içinde çok küçük yapılar var. Bunlara **kloroplast** denir. İşin çoğu burada yapılır. [1]",
+                "Bitkinin içinde çok küçük yapılar var. Bunlara **kloroplast** denir. Fotosentez burada olur. [1]",
             ],
             "maddeler": [
-                "Klorofil güneş ışığını yakalar.",
-                "Bitki bu ışığın enerjisini kullanır.",
-                "Su ve karbondioksit birleşir.",
-                "Sonunda glikoz ve oksijen oluşur. [1]",
+                "Klorofil güneş ışığını yakalar. [1]",
+                "Bitki bu ışığın enerjisini kullanır. [1]",
+                "Su ve karbondioksit birleşir. [1]",
+                "Glikoz adlı şeker ve oksijen oluşur. [1]",
             ],
         },
         {
             "baslik": "Neden önemli?",
-            "ozet": "Fotosentez olmadan canlılar yaşayamaz.",
+            "ozet": "Canlıların yaşamı fotosenteze bağlıdır.",
             "paragraflar": [
-                "Bitkiler oksijeni havaya bırakır. Biz de bu oksijenle **nefes alırız**. [1]",
-                "Hayvanlar bitkileri yer. Böylece besin onlara geçer. Yani besin zinciri fotosentezle başlar.",
+                "Bitkiler oksijeni havaya bırakır. Biz bu oksijenle **nefes alırız**. [1]",
+                "Hayvanlar bitkileri yer. Böylece besin onlara geçer. Yani besin zinciri fotosentezle başlar. [1]",
             ],
             "maddeler": [],
         },
     ],
     "sozluk": [
         {"terim": "Klorofil", "aciklama": "Bitkiye yeşil rengini veren madde. Işığı yakalar."},
-        {"terim": "Kloroplast", "aciklama": "Bitki hücresinde fotosentezin yapıldığı küçük yapı."},
-        {"terim": "Karbondioksit", "aciklama": "Havada bulunan bir gaz. Biz nefes verirken de çıkar."},
-        {"terim": "Glikoz", "aciklama": "Bitkinin ürettiği bir tür şeker. Bitkiye enerji verir."},
+        {"terim": "Kloroplast", "aciklama": "Fotosentezin yapıldığı küçük yapı."},
+        {"terim": "Karbondioksit", "aciklama": "Havada bulunan bir gaz."},
+        {"terim": "Glikoz", "aciklama": "Bitkinin ürettiği bir tür şeker."},
     ],
-    "akilda_kalsin": "Bitkiler güneş ışığıyla su ve karbondioksitten besin ve oksijen üretir.",
+    "akilda_kalsin": "Bitkiler ışıkla kendi besinini ve oksijeni üretir.",
+    "sorular": [
+        {"soru": "Bitkide ışığı hangi madde yakalar?", "dogru": "Klorofil", "yanlislar": ["Oksijen", "Glikoz"]},
+        {"soru": "Karbondioksit bitkiye nereden gelir?", "dogru": "Havadan", "yanlislar": ["Topraktan", "Güneşten"]},
+        {"soru": "Fotosentezin sonunda ne oluşur?", "dogru": "Şeker ve oksijen",
+         "yanlislar": ["Su ve ışık", "Klorofil ve su"]},
+    ],
     "eksik_bilgi": "",
 })
 
 
 def demo_result() -> Result:
     return _finish(DEMO_CONTENT, DEMO_SOURCES, DEMO_ORIGINAL, engine="Demo", model="—",
-                   queries=[DEMO_TOPIC], is_demo=True)
+                   queries=[DEMO_TOPIC], is_demo=True, level="İlkokul")

@@ -13,6 +13,8 @@ from dataclasses import dataclass, field
 VOWELS = set("aeıioöuüâîûAEIİOÖUÜÂÎÛ")
 LETTERS = "A-Za-zÇĞİÖŞÜçğıöşüÂÎÛâîû"
 WORD_RE = re.compile(rf"[{LETTERS}]+(?:['’][{LETTERS}]+)?")
+# "1923'te" tek bir sayıdır; sondaki "te" ayrı kelime sayılmamalı
+_TOKEN_RE = re.compile(rf"\d[\d.,]*(?:['’][{LETTERS}]+)?|[{LETTERS}]+(?:['’][{LETTERS}]+)?")
 
 # Yabancı kökenli kelimelerde hece başında kalabilen ünsüz ikilileri
 # (ör. e-lek-trik, kon-trol). Türkçe kökenli kelimelerde bu ikililer
@@ -24,9 +26,12 @@ ONSET_CLUSTERS = {
 
 # Cümle sonu sanılmaması gereken yaygın kısaltmalar
 ABBREVIATIONS = {
-    "vb", "vs", "örn", "dr", "prof", "doç", "yrd", "bkz", "sn", "no",
-    "s", "yy", "m.ö", "m.s", "çev", "ed", "st", "mr", "mrs",
+    "vb", "vs", "vd", "örn", "ör", "dr", "prof", "doç", "yrd", "bkz", "krş", "sn", "no",
+    "s", "yy", "m.ö", "m.s", "çev", "ed", "st", "mr", "mrs", "a.ş", "şti", "ltd",
 }
+
+# Cümle sonu: noktalama + kapanan tırnak/parantez + varsa kaynak numarası ([1]) + boşluk
+_BOUNDARY_RE = re.compile(r"[.!?…]+[\"'”’»)\]]*(?:\s*\[\d+(?:\s*,\s*\d+)*\])*\s+")
 
 
 def syllabify(word: str) -> list[str]:
@@ -66,8 +71,49 @@ def count_syllables(word: str) -> int:
     return max(1, sum(1 for ch in word if ch in VOWELS))
 
 
+def turkish_lower(text: str) -> str:
+    """Python'da "I".lower() → "i" olur; Türkçede doğrusu "ı"dır."""
+    return text.replace("I", "ı").replace("İ", "i").lower()
+
+
 def words(text: str) -> list[str]:
-    return WORD_RE.findall(text)
+    """Metindeki kelimeler. Rakamla yazılan sayılar (1923, 1923'te) kelime sayılmaz."""
+    return [t for t in _TOKEN_RE.findall(text) if not t[0].isdigit()]
+
+
+def _is_false_boundary(before: str, after: str) -> bool:
+    """Noktadan sonra cümle gerçekten bitiyor mu? Bitmiyorsa True."""
+    if not before.endswith("."):
+        # "Bugün ders yok." dedi → tırnaktan sonra küçük harf geliyorsa cümle sürer
+        return after[:1].islower()
+    last = re.search(rf"([{LETTERS}.]+)\.$", before)
+    if last:
+        token = last.group(1)
+        if turkish_lower(token).strip(".") in ABBREVIATIONS:
+            return True
+        if len(token) == 1 and token.isupper() and after[:1].isupper():
+            return True  # ad kısaltması: M. Kemal
+    # Sıra sayısı: 2. Dünya Savaşı, 20. yüzyıl. "%40." ve "1,5." cümle sonu olabilir.
+    if re.search(r"(?<![\d.,%])\d{1,2}\.$", before):
+        return True
+    return after[:1].islower()
+
+
+def sentence_pieces(line: str) -> list[str]:
+    """Tek bir satırı cümlelere böler; hiçbir karakteri atmaz (boşluklar hariç)."""
+    pieces, start = [], 0
+    for m in _BOUNDARY_RE.finditer(line):
+        before = re.sub(r"(?:\s*\[\d+(?:\s*,\s*\d+)*\])+$", "", line[start : m.end()].rstrip())
+        if _is_false_boundary(before, line[m.end():]):
+            continue
+        pieces.append(line[start : m.end()].strip())
+        start = m.end()
+    tail = line[start:].strip()
+    if tail and pieces and not words(tail):
+        pieces[-1] += " " + tail  # sonda tek başına kalan "[2]" önceki cümlenindir
+    elif tail:
+        pieces.append(tail)
+    return pieces
 
 
 def split_sentences(text: str) -> list[str]:
@@ -75,19 +121,7 @@ def split_sentences(text: str) -> list[str]:
     sentences: list[str] = []
     for line in re.split(r"\n+", text):
         line = line.strip(" \t-•*·")
-        if not line:
-            continue
-        buf = ""
-        for piece in re.split(r"(?<=[.!?…])\s+", line):
-            buf = f"{buf} {piece}".strip() if buf else piece
-            last = re.findall(rf"([{LETTERS}.]+)\.$", buf)
-            if last and last[0].lower().rstrip(".") in ABBREVIATIONS:
-                continue  # kısaltma: cümle bitmedi
-            if words(buf):
-                sentences.append(buf)
-            buf = ""
-        if buf and words(buf):
-            sentences.append(buf)
+        sentences += [p for p in sentence_pieces(line) if words(p)]
     return sentences
 
 

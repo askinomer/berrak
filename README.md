@@ -10,51 +10,67 @@ fikrinden ilham alır ve onu Türkçe için yeniden tasarlar. Tamamen **ücretsi
 
 ---
 
+## Hızlı başlangıç
+
+```bash
+git clone https://github.com/askinomer/berrak
+cd berrak
+bash baslat.sh
+```
+
+Betik ilk çalıştırmada kurulumu da yapar ve uygulamayı tarayıcıda açar (macOS ve Linux, Python 3.10+).
+Anahtar olmadan **Hazır örneği aç** düğmesiyle arayüz denenebilir.
+
 ## Özellikler
 
 | Özellik | Açıklama |
 |---|---|
-| Türkçe arama | Tavily (ücretsiz plan) veya anahtar gerektirmeyen DuckDuckGo |
-| Sadeleştirme | Gemini ücretsiz katmanı, disleksi/DEHB kurallarına göre yazılmış Türkçe sistem prompt'u |
+| Türkçe arama | Tavily (ücretsiz plan) ya da anahtar gerektirmeyen DuckDuckGo. Bulunan sayfalar açılıp asıl yazı okunur |
+| Parça seçimi | Sayfalar paragraflara bölünür, konuyla en ilgili olanlar **BM25** ile seçilir |
+| Sadeleştirme | Gemini ücretsiz katmanı, disleksi/DEHB kurallarına göre yazılmış Türkçe sistem istemi |
 | 3 okuma seviyesi | İlkokul (≤8 kelime/cümle), Ortaokul (≤12), Lise/Yetişkin (≤15) |
-| Okunabilirlik ölçümü | Türkçe için geliştirilmiş **Ateşman formülü**, sadeleştirme öncesi/sonrası karşılaştırma |
-| Heceleme modu | Uzun kelimelerin heceleri iki renkle gösterilir (Türkçe hece kurallarıyla) |
-| Yazı tipleri | Lexend, Atkinson Hyperlegible, OpenDyslexic, Verdana. Türkçe karakter desteği test edildi, sayfaya gömülü |
-| Görünüm ayarları | Yazı boyutu, satır aralığı, harf aralığı, 5 renk teması (krem, açık mavi, açık yeşil, gri-beyaz, koyu) |
-| DEHB desteği | "Kısaca" özeti, bölüm bölüm odak modu, ilerleme çubuğu, okuma süresi, "Okudum" işaretleri, okuma cetveli |
+| Otomatik düzeltme | Çıktı programla denetlenir; kurala uymayan parçalar modele yeniden yazdırılır, yalnızca iyileşen kabul edilir |
+| Anlam denetimi | İkinci bir model her bilgiyi kaynakla karşılaştırır; gösterdiği kanıtın kaynakta geçtiğine program bakar |
+| Okunabilirlik ölçümü | Türkçe için geliştirilmiş **Ateşman formülü**, önce ve sonra karşılaştırması |
+| Kendi metnin | Yapıştırılan metin ya da PDF/TXT dosyası |
+| Heceleme modu | Uzun kelimeler hecelerine ayrılır: iki renk, nokta (renge dayanmaz) ya da ikisi birden |
+| Görünüm ayarları | 4 yazı tipi, 7 renk teması, yazı boyutu, satır aralığı, harf aralığı (0,20 em'e kadar) |
+| DEHB desteği | "Kısaca" özeti, odak modu, ilerleme çubuğu, "Okudum" işaretleri, okuma cetveli, 3 anlama sorusu |
 | Sesli okuma | Tarayıcının Türkçe sesiyle; okunan paragraf vurgulanır |
-| Doğruluk | Her bilgi kaynağa bağlanır ([1], [2]), kaynaklar sayfanın sonunda listelenir |
-| İndirme | Sonuç tek bir HTML dosyası olarak indirilebilir, internetsiz açılır |
-| Demo modu | API anahtarı olmadan hazır örnek içerik (sunum için yedek) |
+| Son sayfalar | Üretilen sayfalar kullanıcının kendi bilgisayarında saklanır, internetsiz yeniden açılır |
+| İndirme | Sonuç tek bir HTML dosyası olarak indirilir, internetsiz açılır |
 
 ## Nasıl çalışır?
 
 ```
-Kullanıcı konusu
-      │
-      ▼
-[İsteğe bağlı] Gemini: konuyu 3 arama sorgusuna böler  ("Kapsamlı arama")
-      │
-      ▼
-Tavily / DuckDuckGo: Türkçe kaynakları bulur, metinlerini alır
-      │
-      ▼
-Gemini: kurallara göre sadeleştirir → yapılandırılmış JSON
-        (başlık, kısaca, bölümler, sözlük, akılda kalsın)
-      │
-      ▼
-Ateşman skoru hesaplanır  →  HTML sayfası üretilir  →  Streamlit'te gösterilir
+Konu  (ya da kendi metnin / PDF)
+  │
+  ▼
+1. Arama           Tavily ya da DuckDuckGo; sayfaların asıl yazı metni okunur
+  ▼
+2. Parça seçimi    BM25: konuyla en ilgili paragraflar            (retrieval.py)
+  ▼
+3. Sadeleştirme    Gemini, kurallar ve JSON şeması                (llm.py, prompts.py)
+  ▼
+4. Denetim         Sayılabilen kurallar programla denetlenir      (repair.py)
+   └─ sorun varsa  Gemini yalnızca sorunlu parçaları düzeltir, yeniden denetlenir
+  ▼
+5. Ölçüm ve sayfa  Ateşman puanı, erişilebilir HTML               (readability.py, render.py)
 ```
 
-ReadAid'de model doğrudan HTML yazıyordu. Berrak'ta model **JSON** üretir, HTML'i program oluşturur.
-Bunun üç faydası var: görünüm her seferinde tutarlı olur, kullanıcı ayarları yeni bir yapay zekâ çağrısı
-olmadan değişir ve model çıktısı güvenli şekilde işlenir (zararlı HTML sayfaya giremez).
+Yapay zekâ modeli yalnızca 3. adımda, 4. adımdaki düzeltmede ve isteğe bağlı iki yerde çalışır:
+"Kapsamlı arama" için sorgu planlama ve "Anlamı denetle" düğmesi. Geri kalan her şey sıradan Python kodudur.
 
-## Kurulum
+Model HTML değil **JSON** üretir, sayfayı program oluşturur. Böylece görünüm her seferinde tutarlı olur,
+ayarlar yeni bir yapay zekâ çağrısı olmadan değişir ve zararlı HTML sayfaya giremez.
 
-Python 3.10 veya üstü gerekir.
+## Elle kurulum
+
+`baslat.sh` kullanmak istemezsen ya da Windows'taysan:
 
 ```bash
+python -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 streamlit run app.py
 ```
@@ -67,58 +83,48 @@ Tarayıcıda `http://localhost:8501` açılır.
 2. **Tavily (isteğe bağlı):** <https://app.tavily.com> adresinden kayıt ol. Ayda 1.000 ücretsiz arama verir.
    Boş bırakırsan DuckDuckGo kullanılır (anahtar gerekmez ama sonuçlar daha kısa olur).
 
-Anahtarları uygulamanın kenar çubuğundaki **Bağlantı ayarları** bölümüne yazabilir veya `.streamlit/secrets.toml.example` dosyasını
-`secrets.toml` olarak kopyalayıp içine kaydedebilirsin.
+Gemini anahtarı uygulamanın ana ekranında sorulur. "Bu bilgisayarda hatırla" işaretliyse `.streamlit/secrets.toml`
+dosyasına kaydedilir; bu dosya GitHub'a gönderilmez.
 
-### Kota ipuçları
-- Aynı konu ve seviye, uygulama açık kaldığı sürece önbellekten gelir, tekrar kredi harcamaz.
-- "Kapsamlı arama" açıkken bir konu 3 Tavily kredisi harcar, kapalıyken 1.
-- Gemini bir modelde kota hatası verirse ya da bozuk JSON döndürürse sıradaki modele otomatik geçilir; geçici sunucu hatalarında aynı model bir kez daha denenir. Model listesi kenar çubuğundaki **Bağlantı ayarları** bölümünden değiştirilebilir.
-- Varsayılan model sırası (Aralık 2026, hepsi ücretsiz katmanda): `gemini-3.8-flash`, `gemini-3.6-flash`, `gemini-2.5-flash`, `gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`.
+### Kota ve modeller
+- Aynı konu ve seviye, sekme açık kaldığı sürece yeniden sorulmaz. Eski sayfalar **Son sayfalar**dan açılır.
+- Bir konu genellikle 1 Gemini isteği harcar; düzeltme gerekirse 2, "Kapsamlı arama" ve anlam denetimi birer istek daha ekler.
+- Bir model kota hatası verirse, zaman aşımına uğrarsa ya da bozuk JSON döndürürse sıradakine geçilir. Geçici sunucu
+  hatasında aynı model bir kez daha denenir.
+- Varsayılan sıra (Aralık 2026): `gemini-3.8-flash`, `gemini-3.6-flash`, `gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`,
+  `gemini-2.5-flash`. Hiçbiri çalışmazsa hesabın erişebildiği güncel Flash modelleri API'den bulunur.
 
 ## Arayüz
 
 - **Giriş:** "Bir konu" ya da "Kendi metnim" seçilir, okuma seviyesi belirlenir ve **Sadeleştir**'e basılır.
-  Anahtar yoksa **Hazır örneği aç** ile internete bağlanmadan örnek bir sonuç gösterilir.
-- **Okunabilirlik ölçeği:** Kaynak metnin ve sadeleştirilmiş sayfanın Ateşman puanı, 0–100 arasındaki
-  beş zorluk bandı üzerinde birlikte gösterilir. Bantlar bulanık tondan berrak maviye doğru açılır.
-- **Sekmeler:** Sadeleştirilmiş sayfa (sesli okuma, HTML olarak indirme), önce ve sonra karşılaştırması,
-  kalite kontrolü (cümle sınırı, kaynak numaraları, sayıların kaynakta geçip geçmediği) ve kaynak listesi.
-- **Sayfa görünümü:** Yazı tipi, renk teması, yazı boyutu, satır ve harf aralığı, hecelere ayırma, odak modu
-  ve okuma cetveli kenar çubuğundan değiştirilir; değişiklik yeniden arama yapmadan uygulanır.
+- **Okunabilirlik ölçeği:** Kaynak metnin ve sadeleştirilmiş sayfanın Ateşman puanı beş zorluk bandı üzerinde
+  birlikte gösterilir. Bantlar bulanık tondan berrak maviye doğru açılır.
+- **Sekmeler:** Sadeleştirilmiş sayfa, önce ve sonra karşılaştırması, kalite kontrolü (kural denetimi, otomatik
+  düzeltmeler, anlam denetimi) ve kaynaklar (modele gönderilen metinlerle birlikte).
+- **Sayfa görünümü:** Kenar çubuğundaki ayarlar yeniden arama yapmadan anında uygulanır.
 
 Arayüz yazı tipleri (Lexend, Atkinson Hyperlegible Next) `static/fonts` klasöründen yüklenir,
 bu yüzden uygulama internet olmadan da aynı görünür.
 
 ## Canlı test
 
-Gerçek servislerle 5 konu ve 1 yapıştırılmış metin denemek için:
+Gerçek Gemini ve arama servisleriyle:
 
 ```bash
-python canli_test.py
+bash baslat.sh test
 ```
 
-Kurulumu da yapan tek komut (macOS ve Linux): `bash canli_test_calistir.sh`. Betik Python 3.10+ bulur, proje
-klasöründe bir sanal ortam (`.venv`) kurar, anahtar kayıtlı değilse sorar ve `.streamlit/secrets.toml`'a kaydeder,
-sonra testi çalıştırır.
+10 deneme yapılır (10–15 dakika):
 
-Betik ayrıca bir **seviye deneyi** yapar: "Fotosentez nedir?" konusunun aynı kaynaklarını üç okuma seviyesinde
-ayrı ayrı sadeleştirir. Kaynaklar sabit tutulduğu için fark yalnızca seviyeden gelir. Toplam 8 deneme yapılır.
+- **5 konu ve 1 yapıştırılmış metin.** Konularda anlam denetimi de çalışır.
+- **Seviye deneyi:** aynı kaynaklar üç okuma seviyesinde sadeleştirilir; fark yalnızca seviyeden gelir.
+- **Düz istem deneyi:** aynı kaynaklar Berrak kuralları olmadan, yalnızca "sade anlat" denerek yazdırılır; fark
+  kuralların ve düzeltme turunun katkısını gösterir.
 
-Betik anahtarları ortam değişkenlerinden (`GEMINI_API_KEY`, `TAVILY_API_KEY`) veya `.streamlit/secrets.toml`
-dosyasından okur. Sonuçlar `canli_test_sonuclari/` klasörüne yazılır:
-
-- `…-sonuclar.json`: her deneme için süre, kullanılan model, kaynaklar ve şu ölçümler:
-  - sadeleştirme öncesi ve sonrası **Ateşman** puanı ile ortalama cümle uzunluğu
-    (kaynak metindeki menü ve başlık gibi kısa satırlar ölçüme katılmaz)
-  - **kural uyumu:** seviye sınırını aşan cümleler, 3 cümleden uzun paragraflar, bölüm sayısı
-  - **kaynak gösterme:** [1], [2] gibi kaynak numarası taşıyan metin oranı, var olmayan kaynağa verilen numaralar
-  - **sayı kontrolü:** çıktıdaki 2+ basamaklı sayıların (yıl, yüzde vb.) kaynak metinlerde geçip geçmediği
-- `…-konu-seviye.html`: üretilen sayfaların kendisi. İnternetsiz açılır; sunumda bağlantı koparsa yedek olarak kullanılabilir.
-- `…-sonuclar.zip`: yukarıdakilerin hepsi tek dosyada.
-
-Anahtarlar sonuç dosyalarına yazılmaz. Tüm test yaklaşık 3 dakika sürer ve ücretsiz kotanın küçük bir kısmını kullanır
-(Tavily'de yaklaşık 8 kredi).
+Sonuçlar `canli_test_sonuclari/` klasörüne yazılır: ölçümler (JSON), üretilen sayfalar (HTML) ve hepsini içeren bir zip.
+Ölçülenler: Ateşman puanı ve cümle uzunluğu (önce/sonra), sınırı aşan cümleler, kaynak numarası taşıyan bilgi oranı,
+çıktıdaki sayıların kaynakta geçip geçmediği, otomatik düzeltilen parçalar ve kaynakta karşılığı bulunan bilgi sayısı.
+Anahtarlar sonuç dosyalarına yazılmaz.
 
 ## İnternette yayınlama (Streamlit Community Cloud, ücretsiz)
 
@@ -133,31 +139,33 @@ Anahtarlar sonuç dosyalarına yazılmaz. Tüm test yaklaşık 3 dakika sürer v
 
 Kayıtlı anahtarlar sunucuda kalır; ziyaretçilerin tarayıcısına gönderilmez. Yine de bağlantıyı herkese açık
 paylaşırsan ziyaretçiler senin ücretsiz kotanı kullanır. Bu yüzden bağlantıyı sadece hocanla ve sınıfla paylaş.
+"Son sayfalar" ve "Bu bilgisayarda hatırla" özellikleri yayımlanan sürümde kapalıdır.
 
 ## Proje yapısı
 
 ```
 app.py                  Streamlit arayüzü
+baslat.sh               Tek komutla kurulum ve başlatma
 canli_test.py           Gerçek servislerle uçtan uca deneme betiği
 berrak/
-  search.py             Tavily + DuckDuckGo araması
+  search.py             Tavily + DuckDuckGo araması, sayfa okuma
+  retrieval.py          BM25 ile konuya uygun parça seçimi
   prompts.py            Türkçe sadeleştirme kuralları ve seviye ayarları
   llm.py                Gemini istemcisi, JSON şeması, model yedekleme
-  readability.py        Heceleme, Ateşman formülü, cümle analizi
-  render.py             Erişilebilir HTML sayfası, temalar, yazı tipleri
-  pipeline.py           Arama → sadeleştirme → ölçüm akışı
-  evaluation.py         Kural uyumu, kaynak gösterme ve sayı kontrolü ölçümleri
-  demo.py               Anahtarsız demo içeriği
-  assets/fonts/         Gömülü yazı tipleri (OFL lisanslı)
-static/fonts/           Arayüz yazı tipleri (OFL lisanslı)
-.streamlit/config.toml  Arayüz teması
-tests/test_berrak.py    Modül testleri (heceleme, Ateşman, model yedekleme, HTML güvenliği, SDK istekleri)
-tests/test_app.py       Arayüz ve canlı test betiği testleri
+  repair.py             Kural denetimi ve otomatik düzeltme
+  evaluation.py         Kural uyumu, sayı kontrolü, anlam denetimi
+  readability.py        Heceleme, cümle bölme, Ateşman formülü
+  render.py             Erişilebilir HTML sayfası, temalar, anlama soruları
+  pipeline.py           Bütün adımları birleştiren akış
+  files.py              PDF ve metin dosyası okuma
+  history.py            Son sayfalar (yalnızca kullanıcının kendi bilgisayarında)
+  demo.py               Anahtarsız hazır örnek
+tests/                  81 otomatik test
 ```
 
 Testleri çalıştırmak için: `pip install pytest && python -m pytest`
 
-Testler internete çıkmaz. Gemini ve Tavily isteklerinin doğru biçimde oluşturulduğu, gerçek SDK'lar
+Testler internete çıkmaz. Gemini ve Tavily isteklerinin doğru biçimde oluşturulduğu, gerçek kütüphaneler
 kullanılarak ama HTTP katmanı sahte bir sunucuyla değiştirilerek denenir.
 
 ## Sadeleştirme kuralları (özet)
@@ -189,18 +197,19 @@ Türkçede hece sayısı ünlü sayısına eşit olduğu için formül otomatik 
 
 ## Sınırlamalar
 
-- Yapay zekâ hata yapabilir. Bu yüzden her bilgi kaynağa bağlanır ve kaynaklar gösterilir.
-- Heceleme kuralı Türkçe kelimelerde doğrudur. Bazı yabancı kökenli kelimelerde TDK yazımından farklı bölebilir.
-- Sesli okuma kalitesi tarayıcıya bağlıdır. Türkçe ses en iyi Chrome ve Edge'de çalışır.
-- Ücretsiz kotalar ödev, demo ve küçük kullanıcı testleri için yeterlidir; geniş çaplı yayın için yetmez.
+- Yapay zekâ hata yapabilir. Kaynak numaraları, sayı kontrolü ve anlam denetimi riski azaltır, sıfırlamaz.
+- Anlam denetimini de bir dil modeli yapar. Kanıtın kaynakta geçtiği programla doğrulanır, ama kararın kendisi yanılabilir.
+- BM25 kelime eşleşmesine bakar; konuyu bambaşka kelimelerle anlatan bir paragrafı kaçırabilir.
+- Heceleme kuralı bazı yabancı kökenli kelimeleri TDK yazımından farklı bölebilir.
+- Sesli okuma kalitesi tarayıcıya bağlıdır.
+- Gerçek disleksili ve DEHB'li kullanıcılarla henüz test edilmedi.
 - **Berrak tanı koymaz.** Yalnızca okumayı kolaylaştırır.
 
 ## Geliştirme fikirleri
 
 - Gerçek kullanıcılarla okuma süresi ve anlama testi
-- PDF yükleyip sadeleştirme
-- Tarayıcı eklentisi: herhangi bir web sayfasını tek tıkla sadeleştirme
-- Kullanıcının zorlandığı konulara göre kişisel okuma önerileri
+- Tarayıcı eklentisi: açık sayfayı tek tıkla sadeleştirme
+- Anlam benzerliğine dayalı (gömme vektörleriyle) parça seçimi
 
 ## Lisans
 

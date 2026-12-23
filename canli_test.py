@@ -1,8 +1,11 @@
 """Berrak canlı test betiği.
 
-Gerçek Gemini ve arama servisleriyle 5 konu ve 1 yapıştırılmış metin dener.
-Ayrıca seviye deneyi yapar: "Fotosentez nedir?" konusunun AYNI kaynaklarını
-üç okuma seviyesinde ayrı ayrı sadeleştirir (yeni arama yapılmaz).
+Gerçek Gemini ve arama servisleriyle 5 konu ve 1 yapıştırılmış metin dener. Ayrıca:
+
+- Anlam denetimi: 5 konunun her birinde, metindeki bilgilerin kaynakta karşılığı var mı?
+- Seviye deneyi: "Fotosentez nedir?" konusunun AYNI kaynakları üç seviyede sadeleştirilir.
+- Düz istem deneyi: 2 konunun AYNI kaynakları Berrak kuralları olmadan, yalnızca "sade anlat"
+  denerek yazdırılır. Fark, kuralların ve düzeltme turunun katkısını gösterir.
 
 Her sonucu HTML sayfası olarak, tüm ölçümleri de bir JSON dosyası olarak
 'canli_test_sonuclari' klasörüne kaydeder ve hepsini tek bir zip dosyasında toplar.
@@ -27,13 +30,15 @@ import statistics
 import sys
 import time
 import zipfile
+from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
 
 from berrak import __version__
-from berrak.demo import DEMO_ORIGINAL
+from berrak.demo import DEMO_PARAGRAPH
 from berrak.evaluation import number_grounding, rule_compliance
-from berrak.pipeline import run_sources, run_text, run_topic
+from berrak.history import slugify
+from berrak.pipeline import run_sources, run_text, run_topic, verify_result
 from berrak.prompts import LEVELS
 from berrak.readability import analyze
 from berrak.render import DisplaySettings, render_html
@@ -52,6 +57,8 @@ KONULAR = [
 METIN_BASLIGI = "Yapıştırılan metin: fotosentez paragrafı"
 # Seviye deneyi: bu konunun kaynakları diğer seviyelerde de sadeleştirilir
 SEVIYE_KONUSU = "Fotosentez nedir?"
+# Düz istem deneyi: bu konuların kaynakları kuralsız istemle de yazdırılır
+DUZ_ISTEM_KONULARI = ("Fotosentez nedir?", "İklim değişikliği nedir?")
 BEKLEME_SN = 6  # ücretsiz katmanın dakikalık istek sınırına takılmamak için
 
 
@@ -64,12 +71,6 @@ def load_keys() -> dict[str, str]:
             if m and not keys[m.group(1)]:
                 keys[m.group(1)] = m.group(2).strip()
     return keys
-
-
-def slugify(text: str) -> str:
-    # "İ".lower() → "i" + birleşik nokta (U+0307); nokta atılmazsa "İlkokul" → "i-lkokul" olur
-    text = text.lower().replace("̇", "").translate(str.maketrans("çğıöşüâîû", "cgiosuaiu"))
-    return re.sub(r"[^a-z0-9]+", "-", text).strip("-")[:40] or "sonuc"
 
 
 def redact(text: str) -> str:
@@ -110,23 +111,26 @@ def main() -> None:
     if base_level:
         jobs += [("seviye", SEVIYE_KONUSU, lvl, False) for lvl in LEVELS if lvl != base_level]
 
-    runs, html_files, base_result = [], [], None
+    jobs += [("düz istem", t, lvl, False) for t, lvl, _ in KONULAR if t in DUZ_ISTEM_KONULARI]
+
+    runs, html_files, found = [], [], {}
     for i, (kind, title, level, deep) in enumerate(jobs, 1):
-        label = {"seviye": ", seviye deneyi: aynı kaynaklar"}.get(kind, ", kapsamlı arama" if deep else "")
+        label = {"seviye": ", seviye deneyi: aynı kaynaklar", "düz istem": ", kuralsız istem: aynı kaynaklar"}.get(
+            kind, ", kapsamlı arama" if deep else "")
         print(f"[{i}/{len(jobs)}] {title}  ({level}{label})", flush=True)
         t0 = time.time()
         try:
             if kind == "konu":
                 r = run_topic(title, level, keys["GEMINI_API_KEY"], keys["TAVILY_API_KEY"] or None, deep=deep)
-                if title == SEVIYE_KONUSU:
-                    base_result = r
+                found[title] = r
             elif kind == "metin":
-                r = run_text(DEMO_ORIGINAL, level, keys["GEMINI_API_KEY"], title=title)
+                r = run_text(DEMO_PARAGRAPH, level, keys["GEMINI_API_KEY"], title=title)
             else:
-                if base_result is None:
-                    raise RuntimeError(f"Seviye deneyi atlandı: '{SEVIYE_KONUSU}' araması başarısız oldu.")
-                r = run_sources(base_result.sources, level, keys["GEMINI_API_KEY"], title,
-                                engine=base_result.engine, queries=base_result.queries)
+                base = found.get(title)
+                if base is None:
+                    raise RuntimeError(f"Atlandı: '{title}' araması başarısız oldu.")
+                r = run_sources(base.sources, level, keys["GEMINI_API_KEY"], title, engine=base.engine,
+                                queries=base.queries, baseline=kind == "düz istem")
         except Exception as exc:  # bir konu başarısız olsa da diğerleri denensin
             msg = redact(str(exc))[:1500]
             print(f"    HATA: {msg}\n", flush=True)
@@ -141,7 +145,17 @@ def main() -> None:
         asan = analyze(r.content.plain_text(), long_sentence_limit=limit).long_sentences
         kurallar = rule_compliance(r.content, level, len(r.sources))
         sayilar = number_grounding(r.content, r.sources)
-        html_file = OUT / f"{stamp}-{i:02d}-{slugify(title)}-{slugify(level)}.html"
+        denetim = None
+        if kind == "konu":
+            try:
+                time.sleep(BEKLEME_SN)
+                rep = verify_result(r, keys["GEMINI_API_KEY"])
+                denetim = {"bilgi": len(rep.checks), "destekli": rep.count("destekli"), "kismen": rep.count("kismen"),
+                           "desteksiz": rep.count("desteksiz"), "denetlenmedi": rep.count("denetlenmedi"),
+                           "model": rep.model, "ayrinti": [asdict(c) for c in rep.checks]}
+            except Exception as exc:  # denetim ek bir ölçümdür; olmazsa deneme yine geçerlidir
+                print(f"    anlam denetimi yapılamadı: {redact(str(exc))[:200]}", flush=True)
+        html_file = OUT / f"{stamp}-{i:02d}-{slugify(title)}-{slugify(level)}{'-duz' if kind == 'düz istem' else ''}.html"
         html_file.write_text(render_html(r.content, r.sources, DisplaySettings(), r.after, r.minutes),
                              encoding="utf-8")
         html_files.append(html_file)
@@ -154,27 +168,31 @@ def main() -> None:
                           for s in r.sources],
             "once": metrics(r.before), "sonra": metrics(r.after),
             "cumle_siniri": limit, "siniri_asan_cumleler": asan,
-            "kurallar": kurallar, "sayilar": sayilar,
+            "kurallar": kurallar, "sayilar": sayilar, "anlam_denetimi": denetim,
+            "secim": r.selection, "ilk_denetimde_takilan": r.flagged, "duzeltmeler": [asdict(f) for f in r.fixes],
             "okuma_suresi_dk": r.minutes, "html": html_file.name,
             "icerik": r.content.model_dump(),
         })
+        anlam = f" · kaynakta karşılığı olan bilgi: {denetim['destekli']}/{denetim['bilgi']}" if denetim else ""
         print(f"    tamam · {sure} sn · model {r.model} · {r.engine}, {len(r.sources)} kaynak · "
               f"Ateşman {r.before.atesman:.0f} → {r.after.atesman:.0f} · "
               f"ort. cümle {r.before.avg_sentence_words} → {r.after.avg_sentence_words} kelime · "
               f"{limit} kelimeyi aşan cümle: {len(asan)} · "
               f"kaynak gösterilen birim: %{kurallar['kaynakli_birim_yuzde']} · "
-              f"sayı: {sayilar['kaynakta_gecen']}/{sayilar['sayi']} kaynakta var\n", flush=True)
+              f"sayı: {sayilar['kaynakta_gecen']}/{sayilar['sayi']} kaynakta var · "
+              f"otomatik düzeltilen: {len(r.fixes)}/{r.flagged}{anlam}\n", flush=True)
         if i < len(jobs):
             time.sleep(BEKLEME_SN)
 
-    ok = [x for x in runs if "hata" not in x]
+    done = [x for x in runs if "hata" not in x]
+    ok = [x for x in done if x["tur"] != "düz istem"]  # ortalamalar yalnızca Berrak'ın çıktısı
     summary = {
         "tarih": datetime.now().isoformat(timespec="seconds"),
         "berrak_surumu": __version__,
         "python": platform.python_version(),
         "sistem": platform.platform(),
         "arama": engine_note,
-        "basarili": len(ok),
+        "basarili": len(done),
         "toplam": len(runs),
         "calismalar": runs,
     }
@@ -192,7 +210,24 @@ def main() -> None:
             "sayi": sum(x["sayilar"]["sayi"] for x in ok),
             "kaynakta_gecen_sayi": sum(x["sayilar"]["kaynakta_gecen"] for x in ok),
             "gecersiz_kaynak_no": sum(x["kurallar"]["gecersiz_kaynak_no"] for x in ok),
+            "ilk_denetimde_takilan": sum(x["ilk_denetimde_takilan"] for x in ok),
+            "duzeltilen": sum(len(x["duzeltmeler"]) for x in ok),
+            "denetlenen_bilgi": sum(x["anlam_denetimi"]["bilgi"] for x in ok if x["anlam_denetimi"]),
+            "destekli_bilgi": sum(x["anlam_denetimi"]["destekli"] for x in ok if x["anlam_denetimi"]),
         }
+
+    def ozet(x):
+        return {"atesman": x["sonra"]["atesman"], "ort_cumle": x["sonra"]["avg_sentence_words"],
+                "siniri_asan_yuzde": x["kurallar"]["siniri_asan_cumle_yuzde"],
+                "kaynakli_yuzde": x["kurallar"]["kaynakli_birim_yuzde"]}
+
+    pairs = []
+    for duz in (x for x in done if x["tur"] == "düz istem"):
+        berrak = next((x for x in done if x["tur"] == "konu" and x["baslik"] == duz["baslik"]), None)
+        if berrak:
+            pairs.append({"konu": duz["baslik"], "seviye": duz["seviye"], "once": duz["once"]["atesman"],
+                          "duz_istem": ozet(duz), "berrak": ozet(berrak)})
+    summary["duz_istem_deneyi"] = pairs
 
     out = OUT / f"{stamp}-sonuclar.json"
     out.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -202,7 +237,7 @@ def main() -> None:
             z.write(f, f.name)
 
     print("=" * 60)
-    print(f"{len(ok)}/{len(runs)} test başarılı.")
+    print(f"{len(done)}/{len(runs)} test başarılı.")
     if ok:
         a, t = summary["ortalama"], summary["toplamlar"]
         print(f"Ortalama Ateşman: {a['atesman_once']} → {a['atesman_sonra']}  ·  "
@@ -211,6 +246,12 @@ def main() -> None:
         print(f"Seviye sınırını aşan cümle: %{a['siniri_asan_cumle_yuzde']}  ·  "
               f"kaynak gösterilen birim: %{a['kaynakli_birim_yuzde']}  ·  "
               f"kaynakta bulunan sayı: {t['kaynakta_gecen_sayi']}/{t['sayi']}")
+        print(f"Kaynakta karşılığı olan bilgi: {t['destekli_bilgi']}/{t['denetlenen_bilgi']}  ·  "
+              f"otomatik düzeltilen parça: {t['duzeltilen']}/{t['ilk_denetimde_takilan']}")
+    for x in pairs:
+        d, m = x["duz_istem"], x["berrak"]
+        print(f"{x['konu']} düz istem → Berrak: Ateşman {d['atesman']} → {m['atesman']}, "
+              f"sınırı aşan cümle %{d['siniri_asan_yuzde']} → %{m['siniri_asan_yuzde']}")
     print(f"\nSonuç dosyası: {zip_path}")
     print("İçinde ölçümler (JSON) ve üretilen sayfalar (HTML) var. Sayfalar internetsiz de açılır.")
 

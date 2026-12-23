@@ -7,6 +7,7 @@ ve indirilip paylaşılabilir.
 from __future__ import annotations
 
 import base64
+import hashlib
 import html
 import json
 import re
@@ -55,6 +56,10 @@ THEMES = {
 }
 
 
+# Hecelerin nasıl ayrılacağı. "Nokta" renge dayanmaz; renk körlüğü olan okurlar için de uygundur.
+SYLLABLE_STYLES = ["İki renk", "Nokta", "Renk ve nokta"]
+
+
 @dataclass
 class DisplaySettings:
     font: str = "Lexend"
@@ -65,6 +70,7 @@ class DisplaySettings:
     theme: str = "Berrak mavi"
     syllables: bool = False
     syllable_min: int = 3
+    syllable_style: str = "İki renk"
     focus_mode: bool = False
     reading_ruler: bool = False
 
@@ -101,8 +107,13 @@ class _Formatter:
         parts = syllabify(word)
         if len(parts) < self.s.syllable_min:
             return html.escape(word)
-        spans = "".join(f'<span class="s{i % 2}">{html.escape(p)}</span>' for i, p in enumerate(parts))
-        return f'<span class="hw" aria-label="{html.escape(word)}">{spans}</span>'
+        dot = '<span class="dot-sep">·</span>' if self.s.syllable_style != "İki renk" else ""
+        color = self.s.syllable_style != "Nokta"
+        spans = dot.join(f'<span class="s{i % 2 if color else 0}">{html.escape(p)}</span>'
+                         for i, p in enumerate(parts))
+        # Ekran okuyucu ve sesli okuma heceleri değil, kelimenin tamamını okur
+        return (f'<span class="hw"><span class="syl" aria-hidden="true">{spans}</span>'
+                f'<span class="sr">{html.escape(word)}</span></span>')
 
     def _plain(self, text: str) -> str:
         if not self.s.syllables:
@@ -137,6 +148,25 @@ class _Formatter:
             formatted = self._citations(part)
             out.append(f"<strong>{formatted}</strong>" if i % 2 else formatted)
         return "".join(out)
+
+
+def _quiz(content: BerrakIcerik, fmt: _Formatter) -> str:
+    """Sayfanın sonundaki anlama soruları. Şıkların sırası sorudan üretilir, her açılışta aynıdır."""
+    rows = []
+    for q in content.sorular:
+        wrong = [w.strip() for w in dict.fromkeys(q.yanlislar) if w.strip() and w.strip() != q.dogru.strip()][:2]
+        if not q.soru.strip() or not q.dogru.strip() or not wrong:
+            continue  # eksik soru gösterilmez
+        options = [(q.dogru, True), *[(w, False) for w in wrong]]
+        options.sort(key=lambda o: hashlib.sha1(f"{q.soru}|{o[0]}".encode()).hexdigest())
+        n = len(rows) + 1
+        buttons = "".join(f'<button type="button" class="opt" data-ok="{int(ok)}">{fmt(text)}</button>'
+                          for text, ok in options)
+        rows.append(f'<div class="q" role="group" aria-labelledby="q-{n}"><p class="qt" id="q-{n}">{n}. {fmt(q.soru)}</p>'
+                    f'<div class="opts">{buttons}</div><p class="qr" role="status"></p></div>')
+    if not rows:
+        return ""
+    return f'<section class="card quiz" id="sorular"><h2>Ne kadarını hatırlıyorsun?</h2>{"".join(rows)}</section>'
 
 
 def render_html(
@@ -191,6 +221,8 @@ def render_html(
         remember = (f'<section class="card remember" id="akilda"><h2>Akılda kalsın</h2>'
                     f'<p class="read">{fmt(content.akilda_kalsin)}</p></section>')
 
+    quiz = _quiz(content, fmt)
+
     missing = ""
     if content.eksik_bilgi:
         missing = f'<p class="note"><b>Not:</b> {fmt(content.eksik_bilgi)}</p>'
@@ -203,7 +235,10 @@ def render_html(
         return f'<li id="kaynak-{i}">{label}</li>'
 
     src_items = "".join(_src(i, x) for i, x in enumerate(sources, 1))
-    demo_badge = '<p class="demo">Demo içeriği: canlı arama yapılmadı.</p>' if is_demo else ""
+    demo_badge = '<p class="demo">Hazır örnek: elle yazıldı, canlı arama yapılmadı.</p>' if is_demo else ""
+    origin = ("Bu sayfa, arayüzü göstermek için elle yazılmış bir örnektir." if is_demo else
+              "Bu sayfa, yukarıdaki kaynaklardaki bilgiler yapay zekâ ile sadeleştirilerek hazırlanmıştır. "
+              "Önemli kararlar için kaynakların aslına bakın.")
 
     pager = ""
     if s.focus_mode and total > 1:
@@ -221,7 +256,7 @@ def render_html(
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{esc(content.baslik)} · Berrak</title>
+<title>{esc(content.baslik)} | Berrak</title>
 <style>
 {font_css}
 :root {{
@@ -256,7 +291,7 @@ h2 {{ font-size:1.25em; line-height:1.35; margin:.1rem 0 .7rem; }}
 p, li {{ margin:0 0 1em; max-width:65ch; }}
 strong {{ font-weight:700; color:var(--text); background:linear-gradient(transparent 62%, var(--hl) 62%); }}
 .card {{
-  background:var(--surface); border:1px solid var(--border); border-radius:14px;
+  position:relative; background:var(--surface); border:1px solid var(--border); border-radius:14px;
   padding:1.3rem 1.4rem 1rem; margin:0 0 1.3rem;
 }}
 .summary {{ background:var(--soft); border-color:transparent; }}
@@ -302,6 +337,21 @@ sup.cite a {{ text-decoration:none; padding:0 .15em; }}
 .demo {{ display:inline-block; background:var(--hl); color:var(--text); padding:.2rem .7rem; border-radius:6px; font-size:.75em; }}
 footer {{ color:var(--muted); font-size:.75em; line-height:1.6; margin-top:2rem; }}
 .hw .s1 {{ color:var(--syl); }}
+.dot-sep {{ color:var(--muted); letter-spacing:0; padding:0 .04em; }}
+.sr {{ position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; user-select:none; }}
+.q {{ padding:.7rem 0 .5rem; border-top:1px solid var(--border); }}
+.q:first-of-type {{ border-top:0; padding-top:0; }}
+.qt {{ font-weight:600; margin:0 0 .5rem; }}
+.opts {{ display:flex; flex-wrap:wrap; gap:.5rem; }}
+.opt {{
+  font:inherit; letter-spacing:inherit; word-spacing:inherit; text-align:left; padding:.45rem .9rem; border-radius:10px;
+  border:2px solid var(--border); background:var(--bg); color:var(--text); cursor:pointer;
+}}
+.opt:hover {{ border-color:var(--accent); }}
+.opt:focus-visible {{ outline:3px solid var(--accent); outline-offset:2px; }}
+.opt.right {{ border-color:var(--accent); background:var(--soft); font-weight:700; }}
+.opt.wrong {{ border-style:dashed; color:var(--muted); text-decoration:line-through; }}
+.qr {{ min-height:1.4em; margin:.35rem 0 0; font-size:.85em; color:var(--muted); }}
 .speaking {{ background:var(--hl); border-radius:6px; box-shadow:0 0 0 4px var(--hl); }}
 .pager {{
   position:sticky; bottom:0; display:flex; justify-content:space-between; align-items:center;
@@ -350,6 +400,7 @@ footer {{ color:var(--muted); font-size:.75em; line-height:1.6; margin-top:2rem;
   {''.join(sections)}
   {pager}
   {remember}
+  {quiz}
   {glossary}
   {missing}
 
@@ -359,8 +410,7 @@ footer {{ color:var(--muted); font-size:.75em; line-height:1.6; margin-top:2rem;
   </section>
 
   <footer>
-    Bu sayfa, yukarıdaki kaynaklardaki bilgiler yapay zekâ ile sadeleştirilerek hazırlanmıştır.
-    Önemli kararlar için kaynakların aslına bakın. Berrak tanı koymaz; yalnızca okumayı kolaylaştırır.
+    {origin} Berrak tanı koymaz; yalnızca okumayı kolaylaştırır.
   </footer>
 </main>
 <script>
@@ -417,6 +467,21 @@ footer {{ color:var(--muted); font-size:.75em; line-height:1.6; margin-top:2rem;
     $$(".dot").forEach(d => d.onclick = () => {{ show(+d.dataset.go - 1); secs[cur].scrollIntoView(); }});
   }}
 
+  // Anlama soruları: yanlış cevapta doğruyu söylemez, yeniden denetir
+  $$(".q").forEach(q => {{
+    const out = $(".qr", q);
+    $$(".opt", q).forEach(b => b.onclick = () => {{
+      if (b.dataset.ok === "1") {{
+        b.classList.add("right");
+        $$(".opt", q).forEach(o => o.disabled = true);
+        out.textContent = "Doğru.";
+      }} else {{
+        b.classList.add("wrong"); b.disabled = true;
+        out.textContent = "Bu değil. Bir daha dene.";
+      }}
+    }});
+  }});
+
   // Okuma cetveli
   const ruler = $("#ruler");
   if ({str(s.reading_ruler).lower()}) {{
@@ -438,7 +503,7 @@ footer {{ color:var(--muted); font-size:.75em; line-height:1.6; margin-top:2rem;
 
   const textOf = el => {{
     const c = el.cloneNode(true);
-    c.querySelectorAll("sup, .sec-tools, .step").forEach(n => n.remove());
+    c.querySelectorAll("sup, .sec-tools, .step, .syl").forEach(n => n.remove());
     return c.innerText.replace(/\\s+/g, " ").trim();
   }};
   function speak(blocks) {{
