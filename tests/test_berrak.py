@@ -187,6 +187,7 @@ def test_search_dedupes_urls(monkeypatch):
 
 def test_search_raises_when_empty(monkeypatch):
     monkeypatch.setattr(search_mod, "duckduckgo_search", lambda q, n: [])
+    monkeypatch.setattr(search_mod, "wikipedia_search", lambda q, n: [])
     with pytest.raises(search_mod.SearchError):
         search_mod.search(["q"], None)
 

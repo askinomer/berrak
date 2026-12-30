@@ -25,7 +25,7 @@ Anahtar olmadan **Hazır örneği aç** düğmesiyle arayüz denenebilir.
 
 | Özellik | Açıklama |
 |---|---|
-| Türkçe arama | Tavily (ücretsiz plan) ya da anahtar gerektirmeyen DuckDuckGo. Bulunan sayfalar açılıp asıl yazı okunur |
+| Türkçe arama | Tavily (ücretsiz plan) ya da anahtar gerektirmeyen DuckDuckGo; ikisi de sonuç vermezse Türkçe Vikipedi. Bulunan sayfalar açılıp asıl yazı okunur |
 | Parça seçimi | Sayfalar paragraflara bölünür, konuyla en ilgili olanlar **BM25** ile seçilir |
 | Sadeleştirme | Gemini ücretsiz katmanı, disleksi/DEHB kurallarına göre yazılmış Türkçe sistem istemi |
 | 3 okuma seviyesi | İlkokul (≤8 kelime/cümle), Ortaokul (≤12), Lise/Yetişkin (≤15) |
@@ -148,7 +148,7 @@ app.py                  Streamlit arayüzü
 baslat.sh               Tek komutla kurulum ve başlatma
 canli_test.py           Gerçek servislerle uçtan uca deneme betiği
 berrak/
-  search.py             Tavily + DuckDuckGo araması, sayfa okuma
+  search.py             Tavily, DuckDuckGo, Vikipedi araması, sayfa okuma
   retrieval.py          BM25 ile konuya uygun parça seçimi
   prompts.py            Türkçe sadeleştirme kuralları ve seviye ayarları
   llm.py                Gemini istemcisi, JSON şeması, model yedekleme

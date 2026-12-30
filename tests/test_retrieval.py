@@ -110,6 +110,23 @@ def test_falls_back_to_duckduckgo_when_tavily_fails(monkeypatch):
     found, engine = search_mod.search(["deprem"], "tvly-x")
     assert engine == "DuckDuckGo" and found[0].title == "A"
 
+    # DuckDuckGo da sonuç vermezse Türkçe Vikipedi'nin API'si kullanılır
+    import httpx
+
+    asked = {}
+
+    def fake_get(url, params, **kw):
+        asked.update(params)
+        hits = [{"title": "Tektonik deprem", "snippet": '<span class="x">Deprem</span> &quot;sarsıntı&quot;'}]
+        return httpx.Response(200, json={"query": {"search": hits}}, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(search_mod, "duckduckgo_search", broken)
+    monkeypatch.setattr(httpx, "get", fake_get)
+    found, engine = search_mod.search(["Deprem neden olur?"], None)
+    assert engine == "Vikipedi" and asked["srsearch"] == "Deprem"
+    assert found[0].url == "https://tr.wikipedia.org/wiki/Tektonik_deprem"
+    assert found[0].content == 'Deprem "sarsıntı"'
+
 
 # ---------- Dosya okuma ----------
 def test_unwrap_joins_broken_lines():

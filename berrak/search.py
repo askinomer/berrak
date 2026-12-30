@@ -8,10 +8,10 @@ için bulunan sayfalar ayrıca açılır ve asıl yazı metinleri okunur (read_p
 from __future__ import annotations
 
 import logging
-import re
+import re, time  # noqa: E401
 from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 log = logging.getLogger(__name__)
 
@@ -131,19 +131,54 @@ def read_pages(sources: list[Source], reader=None) -> list[Source]:
     return sources
 
 
+WIKI_AGENT = "Berrak/2.0 (https://github.com/askinomer/berrak; ogrenci projesi)"
+
+
 def duckduckgo_search(query: str, max_results: int = 6) -> list[Source]:
     try:
         from ddgs import DDGS
     except ImportError as exc:
         raise SearchError("DuckDuckGo için 'ddgs' paketi kurulu değil.") from exc
-    try:
-        results = DDGS().text(query, region="tr-tr", safesearch="moderate", max_results=max_results)
-    except Exception as exc:
-        raise SearchError(f"DuckDuckGo araması başarısız: {exc}") from exc
+    # ddgs her denemede arama motorlarını farklı sırayla dener; biri engellerse ikincisi çoğu zaman bulur
+    for attempt in range(2):
+        try:
+            results = DDGS(timeout=10).text(query, region="tr-tr", safesearch="moderate", max_results=max_results)
+            break
+        except Exception as exc:
+            if attempt:
+                raise SearchError(f"DuckDuckGo araması başarısız: {exc}") from exc
+            log.info("DuckDuckGo sonuç vermedi (%s), tekrar deneniyor.", exc)
+            time.sleep(1)
     return [
         Source(r.get("title", ""), r.get("href", ""), r.get("body", "").strip(), full=False)
         for r in results
         if r.get("body")
+    ]
+
+
+def wikipedia_search(query: str, max_results: int = 4) -> list[Source]:
+    """Son yedek: Türkçe Vikipedi'nin resmi API'si. Anahtar istemez."""
+    from html import unescape
+
+    import httpx
+
+    from .readability import words
+    from .retrieval import STOPWORDS, turkish_lower
+
+    # "deprem neden olur" -> "deprem"; soru kelimeleri Vikipedi aramasını yanıltıyor
+    terms = " ".join(w for w in words(query) if turkish_lower(w) not in STOPWORDS) or query
+    try:
+        resp = httpx.get("https://tr.wikipedia.org/w/api.php", timeout=10, headers={"User-Agent": WIKI_AGENT},
+                         params={"action": "query", "list": "search", "srsearch": terms,
+                                 "srlimit": max_results, "format": "json"})
+        resp.raise_for_status()
+        hits = resp.json()["query"]["search"]
+    except Exception as exc:
+        raise SearchError(f"Vikipedi araması başarısız: {exc}") from exc
+    return [
+        Source(f"{h['title']} - Vikipedi", "https://tr.wikipedia.org/wiki/" + quote(h["title"].replace(" ", "_")),
+               unescape(re.sub(r"<[^>]+>", "", h.get("snippet", ""))).strip(), full=False)
+        for h in hits
     ]
 
 
@@ -176,7 +211,12 @@ def search(queries: list[str], tavily_key: str | None, max_results: int = 5,
         on_step("Tavily sonuç vermedi, DuckDuckGo deneniyor…")
 
     found, more = run(lambda q: duckduckgo_search(q, max_results))
+    engine = "DuckDuckGo"
+    if not found:
+        on_step("DuckDuckGo sonuç vermedi, Vikipedi deneniyor…")
+        found, last = run(lambda q: wikipedia_search(q, 4))
+        engine, more = "Vikipedi", more + last
     if not found:
         raise SearchError("; ".join(errors + more) or "Sonuç bulunamadı.")
     on_step(f"{len(found)} sayfa okunuyor…")
-    return read_pages(found), "DuckDuckGo"
+    return read_pages(found), engine
